@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Troubleshooting: Migrated kubeadm Cluster (Broken Single-node)</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #f9fafe; color: #203040; margin: 30px;}
+    .container { max-width: 900px; margin: auto; background: #fff; padding: 2em 2.4em; border-radius: 8px; box-shadow: 0 2px 12px #0002;}
+    h1 { color: #2a619e; }
+    h2 { color: #187070; margin-top: 2em; }
+    code, pre { background: #f3f6fb; border-radius: 4px; padding: 5px 6px; }
+    pre { padding: 12px; overflow-x: auto; }
+    ul, ol { margin-left: 2em; }
+    .step { margin-bottom: 1em; }
+    .label { font-weight: bold; color: #4250b0; }
+    .note { background: #ffeebb; padding: .5em .9em; border-left: 5px solid #fbb034; margin: 1em 0;}
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <h1>Kubernetes Cluster Migration Troubleshooting (Single-node, External etcd)</h1>
+
+  <section>
+    <h2>Question</h2>
+    <p>
+      <span class="label">Scenario:</span> 
+      <em>A <strong>kubeadm</strong> provisioned cluster was migrated to a new machine. The cluster is a <b>single-node cluster</b> and used an <b>external etcd server</b>. After migration, the cluster does not work and configuration changes are required for successful operation.</em>
+    </p>
+    <ul>
+      <li>Identify which <span style="color:#009688;"><b>components</b></span> are broken and why.</li>
+      <li>Investigate and explain the cause(s) of the breakage.</li>
+      <li>Fix the configuration for all <span style="color:red;"><b>broken cluster components</b></span>.</li>
+      <li>Restart all necessary <span style="color:purple;"><b>services</b></span> and components to apply changes.</li>
+      <li>Finally, ensure the <b>cluster</b>, the <b>single node</b>, and all <b>pods</b> are Ready.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Prep</h2>
+    <ol>
+      <li>Obtain access to the <b>migrated node</b> (as root or with <code>sudo</code> privileges).</li>
+      <li>Get the correct external <b>etcd</b> endpoint details, including IP addresses and certificates if used.</li>
+      <li>Locate the static pod manifests (<code>/etc/kubernetes/manifests</code>), especially <code>kube-apiserver.yaml</code>, <code>kube-controller-manager.yaml</code>, and <code>kube-scheduler.yaml</code>.</li>
+      <li>Prepare tools: <code>kubectl</code>, <code>crictl</code> or <code>docker</code>, <code>vi/nano</code>, <code>journalctl</code>.</li>
+      <li>Optionally, check cluster documentation or previous machine configs for reference.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Solution</h2>
+    <ol>
+      <li class="step"><b>Check Current Cluster State</b>
+        <pre>kubectl get nodes
+kubectl get pods -A
+kubectl get componentstatuses</pre>
+        Note errors such as <code>NotReady</code> node, failing control plane pods or authentication errors.
+      </li>
+      <li class="step"><b>Check kube-apiserver Pod Logs</b>
+        <pre>crictl ps | grep kube-apiserver
+crictl logs &lt;kube-apiserver-container-id&gt;</pre>
+        Look for errors referencing etcd connectivity or certificate problems.
+      </li>
+      <li class="step"><b>Inspect the kube-apiserver Manifest</b>
+        <pre>vi /etc/kubernetes/manifests/kube-apiserver.yaml</pre>
+        <ul>
+          <li>Find the <code>--etcd-servers</code> address is <b>incorrect</b> (likely an old IP from before migration).</li>
+          <li>Edit <code>--etcd-servers</code> to the <b>new/correct etcd server IP</b>:</li>
+        </ul>
+        <pre>--etcd-servers=https://CORRECT_IP:2379</pre>
+        <div class="note">If certificates are referenced (e.g., <code>--etcd-certfile</code>, <code>--etcd-keyfile</code>), confirm that those files are present and readable at the specified paths on this machine.</div>
+      </li>
+      <li class="step"><b>Repeat as Necessary for Other Control Plane Components</b>
+        <ul>
+          <li>Check <code>kube-controller-manager.yaml</code> and <code>kube-scheduler.yaml</code> if they reference etcd or have broken paths due to migration. Fix as above.</li>
+        </ul>
+      </li>
+      <li class="step"><b>Save Changes and Exit the Editor</b>
+      </li>
+      <li class="step"><b>Wait for Kubelet to Reload Pod Manifests</b>
+        <ul>
+          <li>The <b>kubelet</b> automatically restarts pods when manifest files are changed.</li>
+        </ul>
+      </li>
+      <li class="step"><b>Monitor Status and Logs</b>
+        <pre>watch kubectl get nodes
+kubectl get pods -A
+crictl ps | grep kube-apiserver
+crictl logs &lt;kube-apiserver-container-id&gt;</pre>
+      </li>
+      <li class="step"><b>Restart Node Services if Needed</b>
+        <pre>systemctl restart kubelet</pre>
+        If there are issues, review manifest changes and double-check certificate paths and etcd endpoint.
+      </li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Verification</h2>
+    <ol>
+      <li>
+        <b>Check that the API server pod is running:</b><br>
+        <code>crictl ps | grep kube-apiserver</code>
+      </li>
+      <li>
+        <b>Verify cluster health:</b>
+        <pre>kubectl get nodes
+kubectl get pods -A
+kubectl get componentstatuses</pre>
+      </li>
+      <li>
+        <b>All nodes should be <span style="color:#229922">Ready</span> and all pods should be <span style="color:#229922">Running</span>/<span style="color:#229922">Ready</span>.</b>
+      </li>
+      <li>
+        <b>Optional: Confirm etcd endpoint health:</b>
+        <pre>ETCDCTL_API=3 etcdctl --endpoints 10.2.0.9:2379 \
+  --cert=/etc/kubernetes/pki/etcd/server.crt \
+  --key=/etc/kubernetes/pki/etcd/server.key \
+  --cacert=/etc/kubernetes/pki/etcd/ca.crt \
+  endpoint health</pre>
+      </li>
+    </ol>
+    <div class="note">
+      <b>Summary:</b> The cluster should return to a fully functional "Ready" state with all services communicating properly.
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

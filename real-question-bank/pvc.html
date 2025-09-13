@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CKA: MariaDB Recovery with PersistentVolume</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 40px; background: #f9f9f9; }
+    h1 { color: #2962FF; }
+    .section-title { margin-top: 22px; color: #1976d2; }
+    .question-block { background: #fff; border-radius: 6px; box-shadow: 0 2px 6px #ececec; padding: 24px; margin-bottom: 32px; }
+    pre { background: #f3f3f3; padding: 8px; border-radius: 4px; overflow-x: auto; }
+    code { font-family: Consolas, Monaco, monospace; }
+    ul, ol { margin-top: 10px; }
+    table { border-collapse: collapse; margin-top: 15px; }
+    th, td { border: 1px solid #d0d0d0; padding: 8px; text-align: left; }
+    th { background: #f0f6ff; }
+  </style>
+</head>
+<body>
+  <h1>CKA: MariaDB Recovery with PersistentVolume – End-to-End Solution</h1>
+
+  <div class="question-block">
+    <div class="section-title">Question</div>
+    <div>
+      A user accidentally deleted the MariaDB Deployment in the <b>mariadb</b> namespace, which was configured with persistent storage.<br>
+      <br>
+      Your responsibility is to re-establish the Deployment while ensuring data is preserved by reusing the available <b>PersistentVolume</b>.<br>
+      <ul>
+        <li>A <b>PersistentVolume</b> already exists and is retained for reuse (only one PV exists).</li>
+        <li>Create a <b>PersistentVolumeClaim</b> (PVC) named <b>mariadb</b> in the <b>mariadb</b> namespace with:
+          <ul>
+            <li>Access mode: <code>ReadWriteOnce</code></li>
+            <li>Storage: <code>250Mi</code></li>
+          </ul>
+        </li>
+        <li>Edit the MariaDB Deployment file at <code>~/mariadb-deploy.yaml</code> to use the PVC created above.</li>
+        <li>Apply the updated Deployment.</li>
+        <li>Ensure the MariaDB Deployment is running and stable.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title">Preparation (Manifests)</div>
+    <ol>
+      <li>
+        <b>Namespace manifest (<code>mariadb-namespace.yaml</code>)</b>
+        <pre><code>apiVersion: v1
+kind: Namespace
+metadata:
+  name: mariadb
+        </code></pre>
+        Apply with:<br>
+        <code>kubectl apply -f mariadb-namespace.yaml</code>
+      </li>
+      <li>
+        <b>Example PersistentVolume manifest (<code>mariadb-pv.yaml</code>)</b>
+        <pre><code>apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: mariadb-pv
+spec:
+  capacity:
+    storage: 250Mi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: manual
+  hostPath:
+    path: /tmp/mariadb-data   # Change as suits your environment!
+        </code></pre>
+        Apply with:<br>
+        <code>kubectl apply -f mariadb-pv.yaml</code>
+      </li>
+      <li>
+        <b>MariaDB Deployment manifest (<code>mariadb-deploy.yaml</code>)</b>
+        <pre><code>apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mariadb
+  namespace: mariadb
+spec:
+  selector:
+    matchLabels:
+      app: mariadb
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: mariadb
+    spec:
+      containers:
+        - name: mariadb
+          image: mariadb:10.11
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              value: examplepw
+          ports:
+            - containerPort: 3306
+          # volumeMounts to be added in the solution step!
+        </code></pre>
+        Apply with:<br>
+        <code>kubectl apply -f mariadb-deploy.yaml</code>
+      </li>
+    </ol>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title">Solution</div>
+    <ol>
+      <li>
+        <b>Create PersistentVolumeClaim (<code>pvc.yaml</code>)</b>
+        <pre><code>apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mariadb
+  namespace: mariadb
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 250Mi
+  storageClassName: manual  # This is crucial!
+        </code></pre>
+        Apply with:<br>
+        <code>kubectl apply -f pvc.yaml</code>
+      </li>
+      <li>
+        <b>Edit <code>mariadb-deploy.yaml</code> to mount the PVC (highlighted below):</b>
+        <pre><code>apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mariadb
+  namespace: mariadb
+spec:
+  selector:
+    matchLabels:
+      app: mariadb
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: mariadb
+    spec:
+      containers:
+        - name: mariadb
+          image: mariadb:10.11
+          env:
+            - name: MYSQL_ROOT_PASSWORD
+              value: examplepw
+          ports:
+            - containerPort: 3306
+          volumeMounts:
+            - mountPath: /var/lib/mysql
+              name: mariadb-persistent-storage
+      volumes:
+        - name: mariadb-persistent-storage
+          persistentVolumeClaim:
+            claimName: mariadb
+        </code></pre>
+        Save changes, then re-apply:
+        <pre><code>kubectl apply -f mariadb-deploy.yaml</code></pre>
+      </li>
+    </ol>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title">Verification</div>
+    <ol>
+      <li>Check MariaDB pod is running and stable:
+        <pre><code>kubectl get pods -n mariadb
+kubectl describe pod &lt;pod-name&gt; -n mariadb
+        </code></pre>
+      </li>
+      <li>Check PVC and PV binding:
+        <pre><code>kubectl get pvc -n mariadb
+kubectl get pv
+        </code></pre>
+      </li>
+      <li>Check MariaDB deployment status:
+        <pre><code>kubectl get deploy mariadb -n mariadb
+        </code></pre>
+        Deployment should show desired and available replicas equal, and pod(s) running.
+      </li>
+    </ol>
+    
+    <div class="note">
+      <h4>🔍 Key Learning Point: StorageClassName Matching</h4>
+      <p><strong>Why <code>storageClassName: manual</code> is crucial:</strong></p>
+      <ol>
+        <li>The existing PV (mariadb-pv) has <code>storageClassName: manual</code></li>
+        <li>Without specifying storageClassName in the PVC, Kubernetes uses the default storageclass (e.g., local-path)</li>
+        <li>PVC can only bind to PVs with matching storageClassName</li>
+      </ol>
+      
+      <p><strong>Common CKA Exam Gotcha:</strong></p>
+      <p>If you omit <code>storageClassName: manual</code> from your PVC:</p>
+      <ul>
+        <li>❌ PVC won't bind to the existing PV</li>
+        <li>❌ Kubernetes will try to create a new dynamic PV using the default storage class</li>
+        <li>❌ Your recovery will fail because the data is on the existing PV</li>
+      </ul>
+      
+      <p><strong>Best Practice:</strong> When reusing an existing PV, always check its storageClassName and match it in your PVC. This ensures proper PV/PVC binding and data recovery.</p>
+    </div>
+  </div>
+</body>
+</html>

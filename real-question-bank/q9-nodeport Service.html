@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>CKA Q-09: NodePort Service (Imperative Command)</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; background: #f9f9f9; }
+        h1 { color: #2962FF; }
+        .question-block { background: #fff; border-radius: 6px; box-shadow: 0 2px 6px #ececec; padding: 24px; margin-bottom: 32px; }
+        .section-title { margin-top: 22px; color: #1976d2; }
+        pre { background: #f3f3f3; padding: 12px; border-radius: 4px; overflow-x: auto; }
+        code { font-family: Consolas, Monaco, monospace; }
+        hr { border: none; border-top: 1px solid #e0e0e0; margin: 40px 0; }
+    </style>
+</head>
+<body>
+    <h1>CKA 2025 - Q09: Service NodePort & Deployment Port Exposure<br>(Imperative Command)</h1>
+
+    <div class="question-block">
+        <div class="section-title"><strong>Question:</strong></div>
+        <div>
+            Reconfigure the existing Deployment <code>front-end</code> in namespace <code>sp-culator</code> to expose port <code>80/tcp</code> of the existing container <code>nginx</code>.<br><br>
+            Create a new Service named <code>front-end-svc</code> exposing the container port <code>80/tcp</code>.<br><br>
+            Configure the new Service to also expose the individual pods via <b>NodePort</b>.
+        </div>
+
+        <div class="section-title"><strong>Preparation (Set up test environment):</strong></div>
+        <ol>
+            <li>
+                <strong>Create the namespace:</strong>
+                <pre><code>kubectl create namespace sp-culator</code></pre>
+            </li>
+            <li>
+                <strong>Create the front-end Deployment (without containerPort initially):</strong><br>
+                File: <code>front-end-deployment.yaml</code>
+                <pre><code>apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: front-end
+  namespace: sp-culator
+  labels:
+    app: front-end
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: front-end
+  template:
+    metadata:
+      labels:
+        app: front-end
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:1.25
+        # Note: containerPort is intentionally omitted for the exercise
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "250m"
+          limits:
+            memory: "128Mi"
+            cpu: "500m"
+                </code></pre>
+                <pre><code>kubectl apply -f front-end-deployment.yaml</code></pre>
+            </li>
+            <li>
+                <strong>Verify the initial setup:</strong>
+                <pre><code>kubectl -n sp-culator get deployments
+kubectl -n sp-culator get pods
+kubectl -n sp-culator describe deployment front-end</code></pre>
+                Confirm that the nginx container exists but doesn't have <code>containerPort: 80</code> configured yet.
+            </li>
+            <li>
+                <strong>Verify no services exist yet:</strong>
+                <pre><code>kubectl -n sp-culator get svc</code></pre>
+                Should show no services in the namespace (or only default kubernetes service).
+            </li>
+        </ol>
+
+        <div class="section-title"><strong>Solution:</strong></div>
+        <ol>
+            <li>
+                <strong>Calculate Resource Allocation using bc:</strong>
+                <pre><code># Example: Calculate 60% of available resources
+echo "0.6 * 100" | bc -l
+
+# For a node with 4 CPU and 2Gi memory:
+# CPU calculation: Allocable * 90% / num of pods (considering 10% overhead)
+echo "4 * 0.9" | bc -l    # = 3.6 CPU available
+echo "3.6 / 2" | bc -l    # = 1.8 CPU per pod (for 2 pods)
+
+# Memory calculation: 2Gi = 2048Mi
+echo "2048 * 0.9" | bc -l    # = 1843.2Mi available
+echo "1843.2 / 2" | bc -l    # = 921.6Mi per pod (for 2 pods)
+
+# Limits consideration: If limits are 600m CPU, allocate 80% of limit
+echo "600 * 0.8" | bc -l     # = 480m actual allocation
+                </code></pre>
+            </li>
+            <li>
+                <strong>Edit the Deployment to Expose Port 80 and Set Resource Limits:</strong>
+                <pre><code>kubectl -n sp-culator edit deployment front-end</code></pre>
+                Under <code>containers</code>, add or ensure container <code>nginx</code> has:
+                <pre><code>ports:
+  - containerPort: 80
+    protocol: TCP
+resources:
+  requests:
+    memory: "921Mi"    # Calculated: 90% of allocable / num of pods
+    cpu: "480m"        # 80% of limit (600m limit * 0.8)
+  limits:
+    memory: "1Gi"      # Cap for memory
+    cpu: "600m"        # CPU limit cap
+                </code></pre>
+            </li>
+            <li>
+                <strong>Create Service Imperatively as NodePort:</strong>
+                <pre><code>kubectl -n sp-culator expose deployment front-end \
+  --name=front-end-svc \
+  --port=80 --target-port=80 --type=NodePort
+                </code></pre>
+                <i>
+                  To specify a fixed NodePort (optional):<br>
+                  <code>--node-port=30080</code> (choose a port in the 30000-32767 range)
+                </i>
+            </li>
+        </ol>
+
+        <div class="section-title"><strong>Verification:</strong></div>
+        <ol>
+            <li>
+                <strong>Check the Deployment’s Pod Definition:</strong>
+                <pre><code>kubectl -n sp-culator get deployment front-end -o yaml | grep -A3 'containers:'</code></pre>
+                Confirm <code>containerPort: 80</code> is present.
+            </li>
+            <li>
+                <strong>Check the Service:</strong>
+                <pre><code>kubectl -n sp-culator get svc front-end-svc</code></pre>
+                Should list <code>Type: NodePort</code>, <code>Port: 80/TCP</code>, and a <code>NodePort</code> value.
+            </li>
+            <li>
+                <strong>Check Endpoints:</strong>
+                <pre><code>kubectl -n sp-culator get endpoints front-end-svc</code></pre>
+                Should show pod endpoints for the service.
+            </li>
+        </ol>
+                <li>
+                <strong>Verify External Access via NodePort:</strong>
+                <ul>
+                  <li>
+                    <b>Get the Node IP:</b>
+                    <pre><code>kubectl get nodes -o wide</code></pre>
+                    Use the listed <code>EXTERNAL-IP</code> (or <code>INTERNAL-IP</code> for local tests).
+                  </li>
+                  <li>
+                    <b>Get the NodePort:</b>
+                    <pre><code>kubectl -n sp-culator get svc front-end-svc</code></pre>
+                    Note the <code>NODE-PORT</code> value from the output (e.g., <code>31234</code>).
+                  </li>
+                  <li>
+                    <b>Test with curl from a machine with access to the node:</b>
+                    <pre><code>curl http://&lt;NODE-IP&gt;:&lt;NODEPORT&gt;</code></pre>
+                    <i>Example:</i><br>
+                    <code>curl http://192.168.1.100:31234</code><br>
+                    You should see the nginx welcome page HTML.
+                  </li>
+                </ul>
+            </li>
+    </div>
+</body>
+</html>

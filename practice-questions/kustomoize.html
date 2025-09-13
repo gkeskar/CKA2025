@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Kustomize NGINX Practice – CKA Quick Start</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 2em; background: #f9f9f9; color: #24324d; }
+    h1 { color: #1c4566; }
+    h2 { color: #2a486a; }
+    code { background: #f3f3f3; padding: .08em .3em; border-radius: 3px; }
+    pre { background: #f3f7fb; border-left: 4px solid #aac; padding: 12px; border-radius: 7px; }
+    ul { margin-left: 1.3em; }
+    .section { margin-bottom: 2.5em; }
+    .task-title { background: #e2ecf9; padding: 6px 10px; display: inline-block; border-radius: 4px; }
+    .tip { background: #eaf3fa; color: #334; border-left:4px solid #a7bfe8; padding:8px 14px; margin-top:12px; }
+  </style>
+</head>
+<body>
+
+<h1>Kustomize NGINX: Hands-On CKA Practice Guide</h1>
+
+<!-- =================== -->
+<div class="section">
+  <span class="task-title">Task 1: Base Setup – Deployment & Service</span>
+  <ul>
+    <li>Create a folder <code>base/</code> with:</li>
+    <ul>
+      <li><b>deployment.yaml</b> (nginx, replicas:2, label <code>app: nginx</code>)</li>
+      <li><b>service.yaml</b> (ClusterIP on port 80, selector <code>app: nginx</code>)</li>
+      <li><b>kustomization.yaml</b> with:</li>
+    </ul>
+  </ul>
+  <pre>
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - deployment.yaml
+  - service.yaml
+  </pre>
+  <div class="tip">
+    <b>Why?</b> The <code>base</code> folder is your DRY, reusable template for all overlays!
+  </div>
+</div>
+
+<!-- =================== -->
+ <div class="section">
+  <span class="task-title">Task 2: ConfigMap Generation & Volume Mount</span>
+  <ul>
+    <li>Place a file <code>nginx.conf</code> in <code>base/</code> (example below):</li>
+  </ul>
+  <pre>
+worker_processes  1;
+
+events {
+    worker_connections  1024;
+}
+
+http {
+    include       mime.types;
+    default_type  application/octet-stream;
+    sendfile        on;
+    keepalive_timeout  65;
+
+    server {
+        listen       80;
+        server_name  localhost;
+
+        location / {
+            root   /usr/share/nginx/html;
+            index  index.html index.htm;
+        }
+    }
+}
+  </pre>
+  <ul>
+    <li>In <code>kustomization.yaml</code>:</li>
+  </ul>
+  <!-- (continue with configMapGenerator etc, as already in the guide) -->
+<div class="section">
+  <span class="task-title">Task 2: ConfigMap Generation & Volume Mount</span>
+  <ul>
+    <li>Place a file <code>nginx.conf</code> in <code>base/</code> (for custom nginx config).</li>
+    <li>In <code>kustomization.yaml</code>:</li>
+  </ul>
+  <pre>
+configMapGenerator:
+  - name: nginx-config
+    files:
+      - nginx.conf
+  </pre>
+  <ul>
+    <li>
+      Add a patch file <code>mount-config-patch.yaml</code> to mount the config:
+      <pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx
+spec:
+  template:
+    spec:
+      volumes:
+        - name: nginx-config
+          configMap:
+            name: nginx-config
+      containers:
+        - name: nginx
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+      </pre>
+      Add this to the <code>patches:</code> block in your base <code>kustomization.yaml</code>.
+    </li>
+  </ul>
+  <div class="tip">
+    <b>Why?</b> Real CKA tasks often ask you to generate and mount a config, not just hard-code a ConfigMap!
+  </div>
+</div>
+
+<!-- =================== -->
+<div class="section">
+  <span class="task-title">Task 3: Patching with File & Inline Patch</span>
+  <ul>
+    <li>Add a patch to change the Deployment's <code>replicas</code> to 4 using <b>replica-patch.yaml</b>:</li>
+  </ul>
+  <pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx
+spec:
+  replicas: 4
+  </pre>
+  <ul>
+    <li>
+      Reference it in <code>patches:</code>:
+      <pre>
+patches:
+  - replica-patch.yaml
+      </pre>
+      <b>OR in <code>kustomization.yaml</code> inline:</b>
+      <pre>
+patches:
+  - target:
+    group: apps
+    version: v1
+    kind: Deployment
+    name: nginx
+  path: replicapatch.yaml
+
+      </pre>
+    </li>
+  </ul>
+  <div class="tip">
+    <b>Why?</b> Inline patches = faster updates in exam time; file patches = explicit re-use.
+  </div>
+</div>
+
+<!-- =================== -->
+<div class="section">
+  <span class="task-title">Task 4: Override Images</span>
+  <ul>
+    <li>
+      Add in any <code>kustomization.yaml</code>:
+      <pre>
+images:
+  - name: nginx
+    newTag: "1.25"
+      </pre>
+  </ul>
+  <div class="tip">
+    <b>Why?</b> Image overrides are tested every cycle on CKA, especially for upgrade/rollback tasks.
+  </div>
+</div>
+
+<!-- =================== -->
+<div class="section">
+  <span class="task-title">Task 5: Overlay Structure for Dev, Stage, Prod</span>
+  <ul>
+    <li>
+      Recommended dirs:
+      <pre>
+my-kustomize-demo/
+├── base/
+├── overlays/
+    ├── dev/
+    ├── stage/
+    └── prod/
+      </pre>
+    </li>
+  </ul>
+  <div class="tip">
+    <b>Why?</b> Clean overlays mean easy multi-environment and 0-rollback CI/CD deployments.
+  </div>
+</div>
+
+<div class="section">
+  <span class="task-title">Task 5b: Create Overlay Kustomization Files for Each Environment</span>
+  <ul>
+    <li>
+      <b>For each overlay directory</b> (dev, stage, prod), add a <code>kustomization.yaml</code> referencing your <code>base/</code> and any environment-specific patches, labels, or settings.
+    </li>
+    <li>
+      <b>Example overlays/dev/kustomization.yaml:</b>
+      <pre>
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+namespace: dev  # ensures resources apply to the dev namespace
+
+labels:
+  - pairs:
+      environment: dev
+</pre>
+    </li>
+    <li>
+      <b>Example overlays/stage/kustomization.yaml:</b>
+      <pre>
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+namespace: stage
+
+labels:
+  - pairs:
+      environment: stage
+</pre>
+    </li>
+    <li>
+      <b>Example overlays/prod/kustomization.yaml:</b>
+      <pre>
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+namespace: prod
+
+labels:
+  - pairs:
+      environment: prod
+</pre>
+    </li>
+    <li>
+      <b>You can add more options per environment</b> (like image tags, annotations, overlays/prod/replica-patch.yaml, etc) as you wish.
+    </li>
+  </ul>
+  <div class="tip">
+    <b>CKA Tip:</b> Each overlay points to <code>../../base</code> to reuse your templates, and customizes only what's unique to that environment!
+  </div>
+</div>
+
+<!-- =================== -->
+<div class="section">
+  <span class="task-title">Task 6: Namespace Preparation & Applying Overlays</span>
+  <ul>
+    <li>
+      Prepare namespaces:
+      <pre>
+kubectl create namespace dev
+kubectl create namespace stage
+kubectl create namespace prod
+      </pre>
+    </li>
+    <li>
+      Apply overlays into their namespaces:
+      <pre>
+kubectl apply -k overlays/dev -n dev
+kubectl apply -k overlays/stage -n stage
+kubectl apply -k overlays/prod -n prod
+      </pre>
+    </li>
+    <li>
+      Verify:
+      <pre>
+kubectl get all -n dev
+kubectl get all -n stage
+kubectl get all -n prod
+      </pre>
+    </li>
+  </ul>
+  <div class="tip">
+    <b>Why?</b> Keep dev/stage/prod isolated, clean up after exam!
+  </div>
+</div>
+
+<!-- =================== -->
+<div class="section">
+  <span class="task-title">CKA Practice Task: Enhance overlays/prod for Production Standards</span>
+  <ul>
+    <li>
+      <b>Scenario:</b> Bring your prod overlay up to production standards:
+    </li>
+  </ul>
+  <ol>
+    <li>
+      <b>Use <code>namePrefix</code> and <code>nameSuffix</code></b> for clear, unique resource names (<code>app2-</code> and <code>-prod</code>).
+    </li>
+    <li>
+      <b>Ensure all resources use the <code>prod</code> namespace.</b>
+    </li>
+    <li>
+      <b>Add label <code>env: prod</code></b> to all resources/selectors.
+    </li>
+    <li>
+      <b>Add a <code>production: "true"</code> annotation</b> to all resources.
+    </li>
+    <li>
+      <b>Override nginx image to <code>nginx:stable</code></b> for reliability.
+    </li>
+    <li>
+      <b>Set <code>nginx-deploy</code> to 5 replicas</b> for higher availability.
+    </li>
+  </ol>
+  <ul>
+    <li>
+      <b>Example overlays/prod/kustomization.yaml:</b>
+    </li>
+  </ul>
+  <pre>
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+namePrefix: app2-
+nameSuffix: -prod
+
+namespace: prod
+
+labels:
+  - pairs:
+      env: prod
+    includeSelectors: true
+
+annotations:
+  - pairs:
+      production: "true"
+
+images:
+  - name: nginx
+    newTag: "stable"
+
+replicas:
+  - name: nginx-deploy
+    count: 5
+  </pre>
+  <ul>
+    <li>
+      <b>Apply and verify:</b>
+      <pre>
+kubectl apply -k overlays/prod/ -n prod
+kubectl get all -n prod
+kubectl describe deployment app2-nginx-deploy-prod -n prod
+      </pre>
+    </li>
+  </ul>
+  <div class="tip">
+    <b>On the exam:</b> You'll often need to show you can roll out prod overlays with unique names, stable tags, and high availability configs.
+  </div>
+</div>
+
+<!-- =================== -->
+<div class="section">
+  <span class="task-title">Task 8: CKA Overlay Patch Practice – Env, Resources, Labels, NodePort</span>
+  <ul>
+    <li>
+      Scenario: The dev overlay requires:
+      <ul>
+        <li>LOG_LEVEL=debug in nginx container</li>
+        <li>cpu/mem <b>requests/limits</b> for resource controls</li>
+        <li>Removing <code>metadata.labels.unused</code> from a resource</li>
+        <li>Hardcoded service <code>nodePort: 31000</code></li>
+      </ul>
+    </li>
+    <li>
+      <b>Add this <code>patches</code> section in <code>overlays/dev/kustomization.yaml</code>:</b>
+    </li>
+  </ul>
+  <pre>
+patches:
+  # Deployment patch: Add env, resources, and metadata cleanup
+  - target:
+      group: apps
+      version: v1
+      kind: Deployment
+      name: nginx-deploy
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env
+        value:
+          - name: LOG_LEVEL
+            value: debug
+      - op: add
+        path: /spec/template/spec/containers/0/resources
+        value:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            cpu: "500m"
+            memory: "256Mi"
+      - op: remove
+        path: /metadata/labels/unused
+  # Service patch: Force nodePort
+  - target:
+      version: v1
+      kind: Service
+      name: nginx-svc
+    patch: |-
+      - op: replace
+        path: /spec/ports/0/nodePort
+        value: 31000
+  </pre>
+  <ul>
+    <li>Apply and verify changes (env var, resources, nodePort, label removed):</li>
+    <pre>
+kubectl apply -k overlays/dev/ -n dev
+kubectl get deployment app1-nginx-deploy-dev -n dev -o yaml
+kubectl get service app1-nginx-svc-dev -n dev -o yaml | grep nodePort
+    </pre>
+  </ul>
+  <div class="tip">
+    <b>Exam Note:</b> These patches are exactly what CKA expects: field-level edits, resource limits, and predictable service configuration in overlays!
+  </div>
+</div>
+
+<!-- =================== -->
+<div class="section">
+  <h2>CKA Review & Practice Tips</h2>
+  <ul>
+    <li>Try a fresh overlay from scratch for stage/prod!</li>
+    <li>Use <code>kubectl kustomize &lt;dir&gt;</code> to preview rendered YAML.</li>
+    <li>Delete and re-apply on field-immutable errors.</li>
+    <li>Add strategic and inline RFC6902 patches for CKA-level difficulty.</li>
+    <li>Practice moving base/ and overlays/ folders between test clusters for full exam readiness!</li>
+  </ul>
+</div>
+
+</body>
+</html>

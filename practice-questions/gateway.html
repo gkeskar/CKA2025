@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kubernetes Gateway API: Gateway & HTTPRoute Deep-Dive Practice Guide</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 2em;
+            background: #fcfcfc;
+            color: #222;
+            line-height: 1.75;
+        }
+        h1, h2, h3 {
+            color: #003366;
+        }
+        pre, code {
+            background-color: #f3f3f3;
+            color: #212121;
+            font-family: 'Fira Mono', 'Consolas', monospace;
+        }
+        pre {
+            padding: 10px 14px;
+            border-radius: 5px;
+            margin-bottom: 1em;
+            border: 1px solid #e4e4e4;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 2em 0;
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px 10px;
+        }
+        th {
+            background: #e0e7ef;
+        }
+        ul {
+            margin-left: 2em;
+        }
+    </style>
+</head>
+<body>
+
+<h1>🏗️ Kubernetes Gateway API: Gateway & HTTPRoute Deep-Dive Practice Guide</h1>
+
+<p>
+Practice writing, applying, and understanding <b>Gateway</b> and <b>HTTPRoute</b> resources - including <b>Ingress-to-Gateway migration</b> as realistically as possible. Suitable for hands-on CKA prep, YAML mastery, and knowledge building. All steps work on any cluster (even without a running GatewayClass/controller), so you can focus on authoring and inspection skills.
+</p>
+
+<h2>📦 1. Prerequisites: Basic Service & Secret Setup</h2>
+<p>
+You need a demo web service and a TLS Secret for realistic Gateway usage.<br>
+If missing, run:
+</p>
+<pre><code># NGINX web service
+kubectl create deployment web --image=nginx --dry-run=client -o yaml | kubectl apply -f -
+kubectl expose deployment web --port=80 --target-port=80 --dry-run=client -o yaml | kubectl apply -f -
+
+# TLS Secret for hostname
+# STEP 0: Install Gateway API CRDs (run ONCE per cluster)
+kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.1.0/standard-install.yaml
+openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout web-tls.key -out web-tls.crt -subj "/CN=gateway.web.k8s.local"
+kubectl create secret tls web --cert=web-tls.crt --key=web-tls.key --dry-run=client -o yaml | kubectl apply -f -
+</code></pre>
+
+<h2>2️⃣ Practice: Classic Ingress Resource (for migration)</h2>
+<p>Create and apply this minimal Ingress resource:</p>
+<pre><code>apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  namespace: default
+spec:
+  tls:
+    - hosts:
+        - gateway.web.k8s.local
+      secretName: web
+  rules:
+    - host: gateway.web.k8s.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
+</code></pre>
+<p>Apply and inspect:</p>
+<pre><code>kubectl apply -f web-ingress.yaml
+kubectl get ingress web
+kubectl describe ingress web
+</code></pre>
+
+<h2>3️⃣ Gateway API: <b>Gateway</b> Resource Practice (Step-by-Step)</h2>
+<p>
+The <b>Gateway</b> resource defines how external clients can connect into the cluster–it replaces IngressClass and TLS at the data-plane.
+</p>
+
+<ol>
+<li>Create a file called <b>web-gateway.yaml</b>:
+<pre><code>apiVersion: gateway.networking.k8s.io/v1beta1
+kind: Gateway
+metadata:
+  name: web-gateway
+  namespace: default
+spec:
+  gatewayClassName: nginx-class
+  listeners:
+    - name: https
+      hostname: "gateway.web.k8s.local"
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: web
+      allowedRoutes:
+        namespaces:
+          from: Same
+</code></pre>
+</li>
+<li>Apply and inspect:</li>
+</ol>
+<pre><code>kubectl apply -f web-gateway.yaml
+kubectl get gateway
+kubectl describe gateway web-gateway
+</code></pre>
+<p>Without a GatewayClass controller, status will indicate "no controller found" (but authoring YAML and checking acceptance is valuable).</p>
+
+<h2>4️⃣ Gateway API: <b>HTTPRoute</b> Practice</h2>
+<p>
+Create and attach an HTTPRoute to your Gateway (save as <code>web-httproute.yaml</code>):
+</p>
+<pre><code>apiVersion: gateway.networking.k8s.io/v1beta1
+kind: HTTPRoute
+metadata:
+  name: web-httproute
+  namespace: default
+spec:
+  parentRefs:
+    - name: web-gateway
+  hostnames:
+    - "gateway.web.k8s.local"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web
+          port: 80
+</code></pre>
+<p>Apply, then inspect:</p>
+<pre><code>kubectl apply -f web-httproute.yaml
+kubectl get httproute
+kubectl describe httproute web-httproute
+</code></pre>
+
+<h2>5️⃣ Practice Variations</h2>
+<ul>
+<li>Create a Route for a different hostname or path</li>
+<li>Add a rule with header match or method match (see below)</li>
+<li>Add a second backend Service (e.g., <b>blog</b>) and split traffic using <b>rules</b>
+<pre><code>kubectl create deployment blog --image=nginx --dry-run=client -o yaml | kubectl apply -f -
+kubectl expose deployment blog --port=80 --target-port=80 --dry-run=client -o yaml | kubectl apply -f -
+</code></pre>
+And a routing rule:
+<pre><code>    - matches:
+        - path:
+            type: PathPrefix
+            value: /blog
+      backendRefs:
+        - name: blog
+          port: 80
+</code></pre>
+</li>
+</ul>
+
+
+<h2>6️⃣ <b>Advanced HTTPRoute: Header and Method Based Matching</b></h2>
+<pre><code>rules:
+  - matches:
+      - path:
+          type: PathPrefix
+          value: /special
+        headers:
+          - type: Exact
+            name: X-User-Type
+            value: admin
+        method: POST      # valid with Gateway API v1.1+
+    backendRefs:
+      - name: web
+        port: 80
+</code></pre>
+
+<h2>7️⃣ Clean Up</h2>
+<pre><code>
+kubectl delete -f web-httproute.yaml
+kubectl delete -f web-gateway.yaml
+kubectl delete -f web-ingress.yaml
+kubectl delete service web
+kubectl delete deployment web
+kubectl delete deployment blog
+kubectl delete service blog
+kubectl delete secret web
+</code></pre>
+
+<h2>8️⃣ Exam-Style Knowledge Checks</h2>
+<ul>
+    <li>Can you migrate Ingress fields to Gateway/HTTPRoute?</li>
+    <li>Can you write TLS termination in a Gateway?</li>
+    <li>Could you route certain paths or hosts to different backends?</li>
+    <li>Can you spot the equivalent of <b>IngressClass</b> in Gateway YAML?</li>
+    <li>Can you describe key differences: Gateway vs. HTTPRoute roles?</li>
+</ul>
+
+<h2>Quick Reference Table</h2>
+<table>
+    <tr>
+        <th>Concept</th>
+        <th>Ingress</th>
+        <th>Gateway/Route</th>
+    </tr>
+    <tr>
+        <td>Class Binding</td>
+        <td>ingressClassName</td>
+        <td>gatewayClassName (Gateway)</td>
+    </tr>
+    <tr>
+        <td>TLS Secret</td>
+        <td>spec.tls[].secretName</td>
+        <td>listeners[].certificateRefs[].name</td>
+    </tr>
+    <tr>
+        <td>Hostname</td>
+        <td>rules[].host</td>
+        <td>listeners[].hostname (Gateway), hostnames[] (Route)</td>
+    </tr>
+    <tr>
+        <td>Path</td>
+        <td>rules[].http.paths[].path</td>
+        <td>rules[].matches[].path.value</td>
+    </tr>
+    <tr>
+        <td>Route Target</td>
+        <td>backend.service.name / port</td>
+        <td>rules[].backendRefs[].name / port</td>
+    </tr>
+</table>
+
+<p><b>Pro Tip:</b> All Gateway and HTTPRoute YAML can be authored, applied, and inspected even on clusters <i>without</i> a running GatewayClass/controller – perfect for migration learning, CKA drills, team study, and confident YAML authoring!</p>
+
+</body>
+</html>

@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Install Argo CD with Helm (No CRDs) — Practice Scenario</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #f8fafc; color: #1b2630; margin: 36px;}
+    .container { max-width: 900px; margin: auto; background: #fff; padding: 2.2em 3em; border-radius: 12px; box-shadow: 0 3px 18px #0002;}
+    h1 { color: #1977b5; }
+    h2 { color: #0d445e; }
+    h3 { color: #b65710; }
+    code, pre { background: #f3f6fb; border-radius: 4px; color: #1f3350; }
+    pre { padding: 12px; overflow-x: auto; }
+    ul, ol { margin-left: 2em; }
+    .note { background: #fff7e0; padding: .7em 1em; border-left: 5px solid #f4c553; margin: 1em 0;}
+    .section { margin-bottom: 2.5em;}
+    a { color: #1977b5; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <h1>Install Argo CD via Helm (No CRDs) — Practice Scenario</h1>
+
+  <div class="section">
+    <h2>Question</h2>
+    <p>
+      <ul>
+        <li>Install Argo CD in your cluster.</li>
+        <li>Add the official Argo CD Helm repository with the name <b>argo</b>.</li>
+        <li>The Argo CD CRDs have already been pre-installed in the cluster. <b>Do not install CRDs</b> again.</li>
+        <li>Generate a Helm template of the Argo CD Helm chart <b>version 7.7.3</b> for the <code>argocd</code> namespace and save it to <b>/argo-helm.yaml</b>. The template <b>must not install CRDs</b>.</li>
+        <li>Install Argo CD using Helm with release name <b>argocd</b>, version 7.7.3 and the same configuration (including not installing CRDs) in the <code>argocd</code> namespace.</li>
+        <li>No need to configure access to the Argo CD server UI for this task.</li>
+      </ul>
+    </p>
+  </div>
+
+
+  <div class="section">
+    <h2>Preparation: Test Environment Setup</h2>
+    <ol>
+      <li>
+        <b>Create the <code>argocd</code> namespace:</b>
+        <pre>
+kubectl create namespace argocd
+  # Install CRDs for ArgoCD v2.13.0 specifically
+  kubectl apply -f https://raw.githubusercontent.com/argoproj/argo-cd/v2.13.0/manifests/crds/application-crd.yaml
+        </pre>
+      </li>
+    </ol>
+  </div>
+
+
+  <div class="section">
+    <h2>Solution</h2>
+    <ol>
+      <li>
+        <b>Add the official Argo CD Helm repository:</b>
+        <pre>
+helm repo add argo https://argoproj.github.io/argo-helm
+helm repo update
+        </pre>
+      </li>
+      <li>
+        <b>Generate the Helm template for Argo CD 7.7.3 <i>without CRD installation</i> and save to <code>/argo-helm.yaml</code>:</b>
+        <pre>
+helm template argocd argo/argo-cd \
+  --version 7.7.3 \
+  --namespace argocd \
+  --set crds.install=false \
+  > /argo-helm.yaml
+        </pre>
+        <div class="note">
+          <b>Key point:</b> <code>--set crds.install=false</code> disables CRD creation in manifest!
+        </div>
+      </li>
+      <li>
+        <b>Install Argo CD using Helm, release name <code>argocd</code>, in <code>argocd</code> namespace, version 7.7.3, with CRDs NOT installed:</b>
+        <pre>
+helm upgrade --install argocd argo/argo-cd \
+  --version 7.7.3 \
+  --namespace argocd \
+  --set crds.install=false
+        </pre>
+      </li>
+      <li>
+        <b>You do <u>not</u> need to configure Argo CD UI/server access for this task.</b>
+      </li>
+    </ol>
+  </div>
+
+
+  <div class="section">
+    <h2>Verification</h2>
+    <ol>
+      <li>
+        <b>Check rollout of Argo CD pods:</b>
+        <pre>
+kubectl get pods -n argocd
+        </pre>
+        All pods (<code>argocd-server</code>, <code>argocd-repo-server</code>, <code>argocd-application-controller</code>, <code>argocd-redis</code>, etc) should be <b>Running</b>.
+      </li>
+      <li>
+        <b>Verify CRDs were NOT (re)created by Helm:</b>
+        <pre>
+kubectl get crd | grep argoproj.io
+        </pre>
+        There should be NO new CRDs created on <b>this Helm install run</b>. (They should already exist as stated in the question.)
+      </li>
+      <li>
+        <b>Check Helm release status:</b>
+        <pre>
+helm status argocd -n argocd
+        </pre>
+      </li>
+      <li>
+        <b>Optional:</b> View the manifest file:
+        <pre>
+head -20 /argo-helm.yaml
+        </pre>
+      </li>
+    </ol>
+    <div class="note">
+      <b>Success:</b> Argo CD is installed, CRDs were <u>not</u> re-applied, and all resources are healthy in <code>argocd</code> namespace.
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

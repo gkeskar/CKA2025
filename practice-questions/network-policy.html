@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Kubernetes NetworkPolicy Hands-On Practice Guide (CKA Style)</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 2em; background: #f7faff; color: #20254b; }
+    h1, h2, h3 { color: #1e4477; }
+    pre { background: #f3f3f3; border-left: 4px solid #b5c8e6; padding: 10px; border-radius: 5px; margin: 1em 0; }
+    code { background: #e9ecf6; border-radius: 3px; padding: 1px 4px; }
+    ul { margin-left: 2em; }
+  </style>
+</head>
+<body>
+
+<h1>Kubernetes NetworkPolicy Hands-On Practice Guide (CKA Style)</h1>
+
+<h2>1. Lab Setup</h2>
+<p>First, get your test resources ready:</p>
+<pre>kubectl create ns default    # If it doesn't exist already
+kubectl create ns secondary
+kubectl run web --image=nginx -n default --labels="app=web"
+kubectl run db --image=redis -n default --labels="app=db,role=database"
+kubectl run test --rm -i -t --image=alpine -n secondary -- /bin/sh  # for ad-hoc testing
+</pre>
+
+<h2>2. Deny All Ingress to an Application</h2>
+<p><b>Objective:</b> Deny all network traffic <i>to</i> the <code>web</code> pod (except from itself).</p>
+<p><b>Policy (<code>deny-all-ingress.yaml</code>):</b></p>
+<pre>apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all-ingress
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app: web
+  policyTypes:
+    - Ingress
+</pre>
+<p><b>Test:</b></p>
+<pre>
+kubectl run test-$RANDOM --rm -i -t --image=alpine -n secondary -- sh
+wget -qO- http://web:default
+# Should HANG or FAIL
+</pre>
+
+<h2>3. Allow Only Same-Namespace Ingress</h2>
+<p><b>Objective:</b> Only pods in <code>default</code> can reach <code>web</code>.</p>
+<p><b>Policy (<code>allow-same-ns.yaml</code>):</b></p>
+<pre>apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-ns
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app: web
+  ingress:
+    - from:
+        - podSelector: {}
+  policyTypes:
+    - Ingress
+</pre>
+<p><b>Test:</b></p>
+<ul>
+  <li>From <code>secondary</code> namespace:
+    <pre>
+kubectl run test-$RANDOM --rm -i -t --image=alpine -n secondary -- sh
+wget -qO- http://web:default   # Should FAIL
+    </pre>
+  </li>
+  <li>From <code>default</code> namespace:
+    <pre>
+kubectl run test-$RANDOM --rm -i -t --image=alpine -n default -- sh
+wget -qO- http://web    # Should SUCCEED
+    </pre>
+  </li>
+</ul>
+
+<h2>4. Allow Only Specific Labeled Pod to Access DB</h2>
+<p><b>Objective:</b> Only allow pods labeled <code>app=inventory,role=web</code> to access <b>db</b> (redis) on port 6379.</p>
+<p><b>Policy (<code>db-allow-inventory-web.yaml</code>):</b></p>
+<pre>apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-allow-inventory-web
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app: db
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: inventory
+              role: web
+      ports:
+        - protocol: TCP
+          port: 6379
+  policyTypes:
+    - Ingress
+</pre>
+<p><b>Test:</b></p>
+<ul>
+  <li>From matching pod:
+    <pre>
+kubectl run test-$RANDOM --labels="app=inventory,role=web" --rm -i -t --image=alpine -n default -- sh
+nc -v -w 2 db 6379   # Should SUCCEED
+    </pre>
+  </li>
+  <li>From non-matching pod:
+    <pre>
+kubectl run test-$RANDOM --rm -i -t --image=alpine -n default -- sh
+nc -v -w 2 db 6379   # Should FAIL
+    </pre>
+  </li>
+</ul>
+
+<h2>5. Egress Policy: Restrict Web Pod to DB</h2>
+<p><b>Objective:</b> Allow the <code>web</code> pod to only egress (connect out) to the <code>db</code> (redis) pod on TCP 6379.</p>
+<p><b>Policy (<code>web-egress-db.yaml</code>):</b></p>
+<pre>apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web-egress-db
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app: web
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: db
+      ports:
+        - protocol: TCP
+          port: 6379
+  policyTypes:
+    - Egress
+</pre>
+<p><b>Test:</b></p>
+<pre>
+kubectl exec -it -n default web -- sh
+nc -v -w 2 db 6379    # Should SUCCEED
+# Try other egress: Should FAIL
+</pre>
+
+<h2>6. Allow Only DNS Egress (Common CKA Task)</h2>
+<p><b>Objective:</b> Deny all egress except for DNS queries (UDP/TCP port 53).</p>
+<p><b>Policy (<code>allow-dns-egress.yaml</code>):</b></p>
+<pre>apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-egress
+  namespace: default
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+</pre>
+<p><b>Test:</b></p>
+<pre>
+kubectl run test-$RANDOM --rm -i -t --image=alpine -n default -- sh
+nslookup kubernetes.default.svc.cluster.local   # Should SUCCEED
+wget -qO- http://web:default                    # Should FAIL (unless another egress policy allows it)
+</pre>
+
+<h2>7. Deny All Ingress, Allow All Egress</h2>
+<p><b>Objective:</b> Often required for zero-trust or default security stance.</p>
+<p><b>Policy:</b></p>
+<pre>apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all-ingress-allow-egress
+  namespace: default
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - {}
+</pre>
+<p><b>Test:</b> Same as above—ingress blocked; egress open (unless another policy is stricter).</p>
+
+<h2>8. Example: NetworkPolicy for Multi-Port (&amp; Service) API Server</h2>
+<p>
+<b>Scenario:</b> Your pod exposes HTTP API at <code>8000</code> and monitoring metrics at <code>5000</code>.<br>
+You expose them as ClusterIP service ports <code>8001</code> and <code>5001</code>.<br>
+<strong>Note:</strong> <i>NetworkPolicies always match <u>pod container ports</u>, not service ports!</i>
+</p>
+
+<h3>Run the API server pod:</h3>
+<pre>
+kubectl run apiserver --image=ahmet/app-on-two-ports --labels="app=apiserver"
+</pre>
+<p>
+The application returns a hello response on <b>http://:8000/</b> and metrics on <b>http://:5000/metrics</b>.
+</p>
+
+<h3>Expose as Service (remap ports):</h3>
+<pre>
+kubectl create service clusterip apiserver \
+  --tcp 8001:8000 \
+  --tcp 5001:5000
+</pre>
+
+<p><strong>Key Concept:</strong> <br>
+NetworkPolicy applies to <b>containerPort</b> numbers, <i>not</i> service ports. Service port numbers are irrelevant to NetworkPolicy; always reference the pod's port <b>numbers or names</b>.
+</p>
+
+<h3>Sample NetworkPolicy: Allow Ingress for 5000 Only from role=monitoring Pods</h3>
+<pre>
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-allow-5000
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      app: apiserver
+  ingress:
+    - ports:
+        - port: 5000 # This is the CONTAINER port, not the service one!
+      from:
+        - podSelector:
+            matchLabels:
+              role: monitoring
+</pre>
+
+<h3>Optional: Named Port Example</h3>
+<p>
+In Deployment:
+</p>
+<pre>
+containers:
+- name: api
+  image: api-image:latest
+  ports:
+    - name: api-port
+      containerPort: 5000
+      protocol: TCP
+</pre>
+<p>
+In NetPol:
+</p>
+<pre>
+ingress:
+- ports:
+    - port: api-port
+</pre>
+
+<h3>Apply the Policy:</h3>
+<pre>
+kubectl apply -f api-allow-5000.yaml
+</pre>
+
+<p><b>This network policy will:</b>
+  <ul>
+    <li>Deny all traffic to <code>app=apiserver</code> by default (except whitelisted events).</li>
+    <li>Allow ingress on <code>5000</code> <b>from pods with label</b> <code>role=monitoring</code> in the same namespace.</li>
+  </ul>
+</p>
+
+<h3>Try It Out</h3>
+<ul>
+<li>
+Run a pod with <b>no custom labels</b> and observe that traffic to both 5001 and 8001 is blocked:
+<pre>
+kubectl run test-$RANDOM --rm -i -t --image=alpine -- sh
+/ # wget -qO- --timeout=2 http://apiserver:8001
+wget: download timed out
+
+/ # wget -qO- --timeout=2 http://apiserver:5001/metrics
+wget: download timed out
+</pre>
+</li>
+
+<li>
+Run a pod labeled <code>role=monitoring</code> and see that access to port 5000 is allowed (metrics path works), but port 8000 (API) is still blocked:
+<pre>
+kubectl run test-$RANDOM --labels="role=monitoring" --rm -i -t --image=alpine -- sh
+/ # wget -qO- --timeout=2 http://apiserver:8001
+wget: download timed out
+
+/ # wget -qO- --timeout=2 http://apiserver:5001/metrics
+http.requests=3
+go.goroutines=5
+go.cpus=1
+</pre>
+</li>
+</ul>
+<blockquote>
+<b>Takeaway:</b>
+Always match <b>container port</b> numbers (or names) in NetworkPolicies – <u>not service ports</u>!
+</blockquote>
+
+<h2>9. Connectivity Testing One-liners</h2>
+<ul>
+  <li><b>Web HTTP test:</b>
+    <pre>
+kubectl run test-$RANDOM --rm -i -t --image=alpine -n secondary -- sh
+wget -qO- http://web:default
+    </pre>
+  </li>
+  <li><b>DB (redis) test:</b>
+    <pre>
+kubectl run test-$RANDOM --labels="app=inventory,role=web" --rm -i -t --image=alpine -- sh
+nc -v -w 2 db 6379
+    </pre>
+  </li>
+  <li><b>DNS egress test:</b>
+    <pre>
+kubectl run test-$RANDOM --rm -i -t --image=alpine -n default -- sh
+nslookup kubernetes.default.svc.cluster.local
+    </pre>
+  </li>
+</ul>
+
+<h2>Other Practice Questions</h2>
+<ol>
+  <li>Write a NetworkPolicy to deny all ingress to a pod.</li>
+  <li>Allow access only from a certain namespace or pods with a specific label.</li>
+  <li>Allow application access to database on a specific port only.</li>
+  <li>Restrict pod egress to only a specific IP block (use <code>to.ipBlock</code>).</li>
+  <li>Apply an egress policy that allows DNS.</li>
+  <li>Demonstrate and test your policies using <code>kubectl run</code>+<code>wget</code>/<code>nc</code>/<code>nslookup</code>.</li>
+</ol>
+
+<h2>Tips</h2>
+<ul>
+  <li>Always test policies with and without the expected labels and namespaces.</li>
+  <li>For DNS: it's typically egress, not ingress policy.</li>
+  <li>Use <code>kubectl describe netpol -n &lt;namespace&gt;</code> to see current policies.</li>
+  <li>In CKA, always <b>verify</b> your policy works by testing from a pod!</li>
+</ul>
+<p><b>Reference:</b> <a href="https://github.com/ahmetb/kubernetes-network-policy-recipes" target="_blank">kubernetes-network-policy-recipes</a></p>
+
+</body>
+</html>

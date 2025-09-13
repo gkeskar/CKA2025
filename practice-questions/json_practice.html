@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Kubernetes JSONPath Practice Guide</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  body { font-family: Arial, sans-serif; max-width: 950px; margin: 28px auto; line-height: 1.65; color: #2c3e50; }
+  h1, h2, h3 { color: #2c3e50; }
+  code, pre { background: #f7f7f7; }
+  pre { border-left: 3px solid #4584b6; padding: 16px; margin-top: 8px; }
+  .step { background: #e7f4ff; border-left: 5px solid #3498db; margin: 16px 0; padding: 12px;}
+  .task { margin-bottom: 20px; }
+  strong { color: #003366; }
+</style>
+</head>
+<body>
+
+<h1>Kubernetes JSONPath Practice: Complete Guide</h1>
+
+<section class="step">
+<h2>Step 1: Create Example Resources</h2>
+<p>Copy the following YAML into <strong>practice-resources.yaml</strong> and apply with <code>kubectl apply -f practice-resources.yaml</code>:</p>
+<pre>
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: jsonpath-practice
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sample-deployment
+  namespace: jsonpath-practice
+  labels:
+    app: sample-app
+    environment: dev
+  annotations:
+    my-annotation: "true"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: sample-app
+  template:
+    metadata:
+      labels:
+        app: sample-app
+        environment: dev
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.21
+          ports:
+            - containerPort: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sample-service
+  namespace: jsonpath-practice
+  labels:
+    app: sample-app
+spec:
+  selector:
+    app: sample-app
+  ports:
+    - protocol: TCP
+      port: 80
+      targetPort: 80
+  type: LoadBalancer
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-pod
+  namespace: jsonpath-practice
+  labels:
+    example: test
+spec:
+  containers:
+    - name: nginx
+      image: nginx:1.21
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: test-pv
+  labels:
+    type: local
+spec:
+  capacity:
+    storage: 1Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: local-storage
+  hostPath:
+    path: "/tmp/data"
+</pre>
+</section>
+
+<section class="step">
+<h2>Step 2: Validate Resources</h2>
+<pre>
+kubectl get all -n jsonpath-practice
+kubectl get pv
+</pre>
+<p>Ensure pods, deployments, service, and the persistent volume are present.</p>
+</section>
+
+<section class="step">
+<h2>Step 3: JSONPath Practice Tasks</h2>
+
+<div class="task">
+<strong>1. List all pods in the <code>jsonpath-practice</code> namespace:</strong>
+<pre>kubectl get pods -n jsonpath-practice -o jsonpath='{.items[*].metadata.name}{"\n"}'</pre>
+</div>
+
+<div class="task">
+<strong>2. List all pod names and their labels in the namespace:</strong>
+<pre>kubectl get pods -n jsonpath-practice -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.metadata.labels}{"\n"}{end}'</pre>
+</div>
+
+<div class="task">
+<strong>3. Print images used by containers in <code>sample-deployment</code>:</strong>
+<pre>kubectl get deployment sample-deployment -n jsonpath-practice -o jsonpath='{.spec.template.spec.containers[*].image}{"\n"}'</pre>
+</div>
+
+<div class="task">
+  <strong>3. List all ClusterIP services, showing name and ClusterIP:</strong>
+  <pre>kubectl get svc -n jsonpath-practice -o jsonpath='{range .items[?(@.spec.type=="ClusterIP")]}{.metadata.name}{" "}{.spec.clusterIP}{"\n"}{end}'</pre>
+  <div class="tip" style="background:#eaf3fa; color:#334; border-left:4px solid #a7bfe8; padding:8px 14px; margin-top:8px; margin-bottom:0;">
+    <b>Say it Out Loud Trick:</b> 
+    For each item in the service list where <code>.spec.type</code> is <b>ClusterIP</b>, print the <b>service name</b> and <b>ClusterIP</b>.
+    <br/>
+    <b>Step-by-Step (Mnemonic):</b>
+    <ol style="margin:8px 0 0 18px; color:#334;">
+      <li><b>range</b> the items (list of services)</li>
+      <li><b>Filter</b> using <code>[?(@.spec.type=="ClusterIP")]</code></li>
+      <li><b>Print</b> the name and ClusterIP of each</li>
+      <li><b>{"\n"}</b> starts a new line for each result</li>
+    </ol>
+  </div>
+</div>
+
+<div class="task">
+  <strong>4. List services of type LoadBalancer, showing name and type:</strong>
+  <pre>kubectl get svc -n jsonpath-practice -o jsonpath='{range .items[?(@.spec.type=="LoadBalancer")]}{.metadata.name}{" "}{.spec.type}{"\n"}{end}'</pre>
+  <div class="tip" style="background:#eaf3fa; color:#334; border-left:4px solid #a7bfe8; padding:8px 14px; margin-top:8px;">
+    <b>Say it Out Loud Trick:</b> 
+    For each item in the service list where <code>.
+
+<div class="task">
+<strong>5. Show all ConfigMaps with annotation <code>my-annotation: "true"</code>:</strong> 
+<pre>kubectl get cm -n jsonpath-practice -o jsonpath='{range .items[?(@.metadata.annotations.my-annotation=="true")]}{.metadata.name}{"\n"}{end}'</pre>
+<em>(You may need to create a ConfigMap to test this)</em>
+</div>
+
+<div class="task">
+<strong>6. List PersistentVolumes' name, capacity, and reclaim policy:</strong>
+<pre>kubectl get pv -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.spec.capacity.storage}{"\t"}{.spec.persistentVolumeReclaimPolicy}{"\n"}{end}'</pre>
+</div>
+
+<div class="task">
+<strong>7. Show all Deployments with label <code>environment=dev</code>:</strong>
+<pre>kubectl get deployments -n jsonpath-practice -l environment=dev -o jsonpath='{.items[*].metadata.name}{"\n"}'</pre>
+</div>
+
+<div class="task">
+<strong>8. Show all node names and their Kubelet versions:</strong>
+<pre>kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.nodeInfo.kubeletVersion}{"\n"}{end}'</pre>
+</div>
+
+<div class="task">
+<strong>9. Print pod names that are not in Ready state (namespace: jsonpath-practice):</strong>
+<pre>kubectl get pods -n jsonpath-practice -o jsonpath='{range .items[?(@.status.conditions[?(@.type=="Ready")].status!="True")]}{.metadata.name}{"\n"}{end}'</pre>
+</div>
+
+<div class="task">
+<strong>10. List all container ports for <code>sample-deployment</code>:</strong>
+<pre>kubectl get deployment sample-deployment -n jsonpath-practice -o jsonpath='{.spec.template.spec.containers[*].ports[*].containerPort}{"\n"}'</pre>
+</div>
+
+</section>
+
+<div class="section">
+  <span class="task-title">Task 11: Practice with <code>-o custom-columns</code> (<b>CKA Exam Essential</b>)</span>
+  <ul>
+    <li>
+      <b>Goal:</b> Rapidly extract and display specific resource fields in tabular form, using <code>kubectl</code>'s <code>-o custom-columns</code>.
+    </li>
+    <li>
+      <b>Task 1: Show Pod Name, Namespace, and Node</b>
+      <ul>
+        <li>List all pods, displaying only NAME, NAMESPACE, NODE columns:</li>
+        <pre>kubectl get pods -A -o custom-columns="NAME:.metadata.name,NAMESPACE:.metadata.namespace,NODE:.spec.nodeName"</pre>
+      </ul>
+    </li>
+    <li>
+      <b>Task 2: Get All Deployments Showing Name and Replicas in Current NS</b>
+      <ul>
+        <li>List deployments, showing deployment NAME, desired REPLICAS, and available REPLICAS:</li>
+        <pre>kubectl get deploy -o custom-columns="NAME:.metadata.name,DESIRED:.spec.replicas,AVAILABLE:.status.availableReplicas"</pre>
+      </ul>
+    </li>
+    <li>
+      <b>Task 3: Output Services and Their Cluster IPs</b>
+      <ul>
+        <li>Display all services with their NAME and CLUSTER-IP:</li>
+        <pre>kubectl get svc -A -o custom-columns="NAMESPACE:.metadata.namespace,NAME:.metadata.name,CLUSTER-IP:.spec.clusterIP"</pre>
+      </ul>
+    </li>
+    <li>
+      <b>Task 4: Print Node Names and Their Internal IP Addresses</b>
+      <ul>
+        <li>Show nodes’ names and their first Internal IP (<code>status.addresses</code> array):</li>
+        <pre>
+kubectl get nodes -o custom-columns="NAME:.metadata.name,INTERNAL-IP:.status.addresses[0].address"
+        </pre>
+        <li>
+          <b>Practice:</b> Try to display both Internal and External IP by using
+<pre>
+kubectl get nodes -o custom-columns="NAME:.metadata.name,INTERNAL-IP:.status.addresses[0].address,EXTERNAL-IP:.status.addresses[1].address"
+</pre>
+        </li>
+      </ul>
+    </li>
+    <li>
+      <b>Task 5: Find Pod Restart Counts</b>
+      <ul>
+        <li>Show pod name and restart count (of first container):</li>
+        <pre>
+kubectl get pods -A -o custom-columns="NAMESPACE:.metadata.namespace,POD:.metadata.name,RESTARTS:.status.containerStatuses[0].restartCount"
+        </pre>
+      </ul>
+    </li>
+    <li>
+      <b>Task 6: Simulate Exam — Custom Output for Anything!</b>
+      <ul>
+        <li>With any resource, use <code>-o json</code> or <code>kubectl explain</code> to explore fields and build your own custom-columns command:</li>
+        <pre>
+kubectl get pods -o json | less
+kubectl explain pod.status
+</pre>
+        <li>
+          Example: Show Pods' Names and Ready Status:
+          <pre>
+kubectl get pods -o custom-columns="NAME:.metadata.name,READY:.status.conditions[?(@.type==\"Ready\")].status"
+          </pre>
+        </li>
+      </ul>
+    </li>
+  </ul>
+  <div class="tip">
+    <b>Tips:</b>
+    <ul>
+      <li>Column names before the colon are your choice; after the colon is the <b>JSONPath</b> to that field.</li>
+      <li>Try <code>-A</code> for all namespaces!</li>
+      <li>Use <code>kubectl get X -o json | jq .</code> to explore field paths if you get stuck.</li>
+      <li>In the CKA exam, <b>practice building custom output quickly</b>—it can save you lots of scrolling!</li>
+    </ul>
+  </div>
+</div>
+
+<section class="step">
+<h2>Troubleshooting Tips</h2>
+<ul>
+    <li>If a command returns nothing, verify the resources and fields exist.</li>
+    <li>Output raw JSON: <code>kubectl get &lt;resource&gt; -n jsonpath-practice -o json | less</code> and explore object path.</li>
+    <li>JSONPath does not error on missing fields—test and adjust as needed.</li>
+    <li>Use <code>kubectl explain &lt;resource&gt;.&lt;field&gt;</code> to see available paths.</li>
+</ul>
+</section>
+
+</body>
+</html>

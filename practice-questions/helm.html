@@ -1,0 +1,507 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Helm Practice with Argo CD (Chart Version 7.7.3)</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background-color: #f0f4f8;
+      margin: 2rem;
+      color: #333;
+    }
+    h1 {
+      color: #007ACC;
+      text-align: center;
+      margin-bottom: 1rem;
+    }
+    section {
+      background: white;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+      padding: 1.5rem 2rem;
+      margin-bottom: 1.5rem;
+      max-width: 700px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    h2 {
+      color: #005a9e;
+      border-bottom: 2px solid #007ACC;
+      padding-bottom: 0.25rem;
+      margin-bottom: 1rem;
+    }
+    pre {
+      background-color: #282c34;
+      color: #abb2bf;
+      padding: 1rem 1.5rem;
+      border-radius: 5px;
+      overflow-x: auto;
+      font-size: 0.95rem;
+      line-height: 1.4;
+      user-select: all;
+    }
+    p {
+      margin-top: 0;
+      margin-bottom: 1rem;
+    }
+    footer {
+      text-align: center;
+      margin-top: 3rem;
+      color: #666;
+      font-size: 0.9rem;
+    }
+    ul { margin-left:2em; }
+    table { border-collapse: collapse; margin: 1em 0; }
+    th, td { border: 1px solid #b6cef1; padding: 6px 10px; }
+    th { background: #e9f0fa; }
+  </style>
+</head>
+<section>
+  <h2>Task: Helm Chart Demo – Scaffold, Template, and Deploy NGINX</h2>
+  <p>
+    In this first Helm demo, you’ll deploy NGINX as a NodePort service using a custom Helm chart, exploring both plain Kubernetes YAML and powerful Helm templating.
+  </p>
+  <ol>
+    <li>
+      <b>Scaffold the Chart:</b>
+      <pre>helm create app1-chart</pre>
+    </li>
+    <li>
+      <b>Add Basic (Plain) YAMLs:</b>
+      <ul>
+        <li>Delete everything inside <code>templates/</code>.</li>
+        <li>Add two new files: <code>deploy.yaml</code> and <code>svc.yaml</code> (use plain Kubernetes YAML, no templating yet).</li>
+      </ul>
+      <div style="background:#f9f6ef;border-left:4px solid #c08850;padding:8px;margin:8px 0;">
+        <b>Note:</b> The chart is installable already, but not reusable. For example:
+        <pre>helm install app1 ./app1-chart</pre>
+        This creates a Deployment named <b>nginx-deploy</b> and a Service named <b>nginx-svc</b>.<br>
+        If you try to install again (e.g. <code>helm install app1-test ./app1-chart</code>), it will fail due to hardcoded resource names.
+      </div>
+    </li>
+    <li>
+      <b>Introduce Helm Templating:</b>
+      <ul>
+        <li>Update your YAMLs to use Helm template expressions for release name, replica count, image repository, and tag.</li>
+      </ul>
+    </li>
+    <li>
+      <b>Update <code>values.yaml</code>:</b>
+      <ul>
+        <li>Set default values for things like replica count, image repository/tag, and service type.</li>
+      </ul>
+    </li>
+    <li>
+      <b>Update <code>Chart.yaml</code>:</b>
+      <pre>
+apiVersion: v2
+name: app1-chart
+description: A Helm chart to deploy nginx using NodePort service
+type: application
+version: 0.1.0
+appVersion: "1.22"
+home: https://www.youtube.com/@CloudWithVarJosh
+keywords:
+  - nginx
+  - demo
+  - kubernetes
+  - helm
+      </pre>
+    </li>
+    <li>
+      <b>Helm Verification Commands:</b>
+      <pre>
+helm lint ./app1-chart
+helm template ./app1-chart
+helm template app1 ./app1-chart
+helm template app1 ./app1-chart --debug
+helm install app1 ./app1-chart --dry-run
+      </pre>
+    </li>
+    <li>
+      <b>Install and Inspect:</b>
+      <pre>
+helm install app1 ./app1-chart
+helm list
+helm status app1
+helm history app1
+kubectl get deploy,svc
+kubectl get pods
+      </pre>
+    </li>
+  </ol>
+  <div style="background:#f1f8e9;border-left:4px solid #558b2f;padding:8px;margin:8px 0;">
+    <b>Practice Tip:</b> Start with simple YAML, then gradually add templating. Test your chart at every stage using <code>helm lint</code> and <code>helm template</code> to ensure correctness and gain confidence with the Helm toolchain.
+  </div>
+</section>
+<section>
+  <h2>Quickstart: Practice with Bitnami NGINX Helm Chart</h2>
+  <ul>
+    <li>Add the Bitnami Helm repository:</li>
+    <pre>helm repo add bitnami https://charts.bitnami.com/bitnami</pre>
+    <li>Update your Helm repos:</li>
+    <pre>helm repo update</pre>
+    <li>Install the latest Bitnami NGINX chart (default settings, namespace <b>default</b>):</li>
+    <pre>helm install my-nginx bitnami/nginx</pre>
+    <li>Check your resources:</li>
+    <pre>kubectl get all</pre>
+    <li>Upgrade the NGINX image version (e.g. set to 1.25.2):</li>
+    <pre><li>Option 1: Use helm show values <chart> to discover all configurable options.
+Example: helm show values bitnami/nginx | grep image
+
+<li>Option 2: DOES NOT WORK_____Use helm template to render the manifests and find fields to override.
+Example: helm template bitnami/nginx | grep 'kind: Service' -A20</li>
+    <li>helm upgrade app1 my-bitnami/nginx -n helm-practice --version=15.3.4 --set image.tag=1.25.2</li>
+    <li>Uninstall the release to clean up:</li></pre>
+    helm uninstall my-nginx</pre>
+  </ul>
+  <div class="tip">
+    For a complete list of chart options:<br>
+    <code>helm show values bitnami/nginx</code>
+  </div>
+</section>
+<section>
+  <h2>Practice: Render and Inspect Manifests Using <code>helm template</code></h2>
+  <ul>
+    <li>Pull and unpack the Bitnami NGINX Helm chart locally:</li>
+    <pre>helm pull bitnami/nginx --untar</pre>
+    <li>Render the manifest to your terminal (default values):</li>
+    <pre>helm template my-nginx ./nginx</pre>
+    <li>Render the manifest with a custom image tag (<b>without installing</b>):</li>
+    <pre>helm template my-nginx ./nginx --set image.tag=1.25.2</pre>
+    <li>Render and save output to a file for review or editing:</li>
+    <pre>helm template my-nginx ./nginx > my-nginx-manifest.yaml</pre>
+    <li>Review your generated YAML (search, audit, or edit as needed):</li>
+    <pre>cat my-nginx-manifest.yaml</pre>
+  </ul>
+  <div class="tip">
+    The <code>helm template</code> command helps you inspect or version-control chart output without modifying the cluster.
+  </div>
+</section>
+<section>
+  <h2>Practice: Build, Lint, Install, and Update Your Own Helm Chart (Multi-Environment)</h2>
+  <ul>
+    <li>
+      <b>Create a new Helm chart for NGINX:</b>
+      <pre>
+helm create nginx-chart
+cd nginx-chart
+      </pre>
+    </li>
+    <li>
+      <b>Edit <code>templates/deployment.yaml</code> to:</b>
+      <ul>
+        <li>Set the NGINX image to <code>nginx:1.24.0</code></li>
+        <li>Set replicas to <code>2</code></li>
+        <li>Specify resource requests (300Mi) and limits (500Mi)</li>
+      </ul>
+    </li>
+    <li>
+      (Optional) Edit <code>values.yaml</code> for common defaults.  
+      <br>
+      <b>Create separate values files for each environment (for example):</b>
+      <pre>
+cp values.yaml values-dev.yaml
+cp values.yaml values-staging.yaml
+cp values.yaml values-prod.yaml
+# Then edit replica count, image tags, resources, etc. as desired in each file
+      </pre>
+    </li>
+    <li>
+      <b>Lint your chart:</b>
+      <pre>helm lint ./</pre>
+    </li>
+    <li>
+      <b>Create namespaces for your environments:</b>
+      <pre>
+kubectl create namespace dev
+kubectl create namespace staging
+kubectl create namespace prod
+      </pre>
+    </li>
+    <li>
+      <b>Install separate releases into each environment, each with their own values file and namespace:</b>
+      <pre>
+helm install my-nginx-dev ./ -n dev -f values-dev.yaml
+helm install my-nginx-staging ./ -n staging -f values-staging.yaml
+helm install my-nginx-prod ./ -n prod -f values-prod.yaml
+      </pre>
+      <ul>
+        <li>
+          This ensures different configs are deployed for each environment.  
+          <br>
+          (You can also use <code>--set</code> instead of a file for quick overrides.)
+        </li>
+      </ul>
+    </li>
+    <li>
+      <b>Check deployments in each environment:</b>
+      <pre>
+kubectl get all -n dev
+kubectl get all -n staging
+kubectl get all -n prod
+      </pre>
+    </li>
+    <li>
+      <b>Upgrade individual environments as needed (changing just one values file):</b>
+      <pre>
+helm upgrade my-nginx-staging ./ -n staging -f values-staging.yaml
+      </pre>
+    </li>
+    <li>
+      <b>Uninstall and clean up when done:</b>
+      <pre>
+helm uninstall my-nginx-dev -n dev
+helm uninstall my-nginx-staging -n staging
+helm uninstall my-nginx-prod -n prod
+kubectl delete namespace dev staging prod
+      </pre>
+    </li>
+  </ul>
+  <div class="tip">
+    <b>Best practice:</b> Deploy each environment with its own namespace and values file.
+    <br>
+    This prevents conflicts, allows for parallel changes, and matches real-world use and CKA exam scenarios.
+  </div>
+</section>
+<body>
+  <h1>Helm Practice with Argo CD (Chart Version 7.7.3)</h1>
+
+  <section>
+    <h2>1. Add Argo CD Helm Repository</h2>
+    <p>Add the official Argo CD Helm repo to your Helm client.</p>
+    <pre>helm repo add argocd https://argoproj.github.io/argo-helm</pre>
+  </section>
+  <section>
+    <h2>2. Update Helm Repositories</h2>
+    <p>Update your local Helm repository cache to get the latest charts.</p>
+    <pre>helm repo update</pre>
+  </section>
+  <section>
+    <h2>3. Pull and Untar Argo CD Chart Version 7.7.3</h2>
+    <p>Download the specific version of the Argo CD chart locally for inspection.</p>
+    <pre>helm pull argocd/argo-cd --version 7.7.3 --untar</pre>
+  </section>
+  <section>
+    <h2>4. Inspect Chart Default Values for CRD Settings</h2>
+    <p>Examine the default <code>values.yaml</code> to find CRD installation flags.</p>
+    <pre>
+cat argo-cd/values.yaml | grep -A 10 crd
+# or
+helm show values argocd/argo-cd --version 7.7.3 | grep -A 10 crd
+    </pre>
+  </section>
+  <section>
+    <h2>5. Render Kubernetes Manifests Locally (disable CRD install)</h2>
+    <p>Generate Kubernetes YAML manifests from the Helm chart without installing CRDs.</p>
+    <pre>helm template argocd argocd/argo-cd --version=7.7.3 --set crd.install=false &gt; ~/argo-helm.yaml</pre>
+  </section>
+  <section>
+    <h2>6. Install Argo CD Using Helm (with CRD installation disabled)</h2>
+    <p>Install the Argo CD Helm chart into your Kubernetes cluster without creating CRDs.</p>
+    <pre>helm install argocd argocd/argo-cd --version=7.7.3 --set crd.install=false</pre>
+  </section>
+  <section>
+    <h2>7. Get All Manifests for a Helm Release</h2>
+    <p>Retrieve all Kubernetes manifests that Helm applied for a given release.</p>
+    <pre>helm get manifest argocd</pre>
+  </section>
+  <section>
+    <h2>8. Get All Release Information</h2>
+    <p>Get complete info about a Helm release, including notes and manifests.</p>
+    <pre>helm get all argocd</pre>
+  </section>
+  <section>
+    <h2>9. See Helm Release Secrets Stored in Kubernetes</h2>
+    <p>List Kubernetes secrets in the default namespace related to the Helm release metadata.</p>
+    <pre>kubectl get secrets -n default | grep argocd</pre>
+  </section>
+  <section>
+    <h2>10. Uninstall the Helm Release</h2>
+    <p>Remove the Helm release and all its associated Kubernetes resources.</p>
+    <pre>helm uninstall argocd</pre>
+  </section>
+
+  <section>
+    <h2>11. <span style="color:#007ACC;">Practice Task: Create an Nginx Helm Chart Deployment</span></h2>
+    <ul>
+      <li>Create a Helm chart named <b>nginx-chart</b> that deploys an nginx application</li>
+      <li>Use the image <code>nginx:1.24.0</code></li>
+      <li>Deployment:
+        <ul>
+          <li>2 replicas</li>
+          <li>Container: name <b>nginx</b></li>
+          <li>Memory request <code>300Mi</code>, memory limit <code>500Mi</code></li>
+        </ul>
+      </li>
+      <li>Install the release as <b>my-nginx</b> into the <b>nginx-helm</b> namespace</li>
+    </ul>
+    <h3>Step 1: Create Chart Structure</h3>
+    <pre>helm create nginx-chart
+cd nginx-chart</pre>
+    <h3>Step 2: Edit deployment.yaml Template</h3>
+    <p>Edit <code>nginx-chart/templates/deployment.yaml</code> as below:</p>
+    <pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "nginx-chart.fullname" . }}
+  labels:
+    {{- include "nginx-chart.labels" . | nindent 4 }}
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      {{- include "nginx-chart.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "nginx-chart.selectorLabels" . | nindent 8 }}
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.24.0
+          ports:
+            - name: http
+              containerPort: 80
+              protocol: TCP
+          resources:
+            requests:
+              memory: "300Mi"
+            limits:
+              memory: "500Mi"
+    </pre>
+    <h3>Step 3: (Optional) Clean up <code>values.yaml</code></h3>
+    <p>You can ignore or comment out the image/replica templating in <code>values.yaml</code> since these are in your template.</p>
+
+    <h3>Step 4: Install the Chart</h3>
+    <pre>
+kubectl create namespace nginx-helm
+helm install my-nginx ./nginx-chart -n nginx-helm
+    </pre>
+
+    <h3>Step 5: Verify Deployment</h3>
+    <pre>
+kubectl get all -n nginx-helm
+kubectl describe deployment my-nginx-nginx-chart -n nginx-helm
+kubectl get pods -n nginx-helm
+kubectl describe pod -n nginx-helm &lt;pod-name&gt;
+    </pre>
+    <ul>
+      <li>You should see:
+        <ul>
+          <li>2 nginx pods running</li>
+          <li>Image: <code>nginx:1.24.0</code></li>
+          <li>Memory requests/limits applied</li>
+        </ul>
+      </li>
+    </ul>
+    <section>
+  <h2>12. Helm Values Override Practice Tasks</h2>
+  <ul>
+    <li>These tasks will show you how to customize a chart deployment at install or upgrade time using <b>value overrides</b> – a critical Helm skill for CKA and real clusters.</li>
+  </ul>
+
+  <h3>Task 1: Override with <code>--set</code> on the CLI</h3>
+  <p>Install the <b>nginx-chart</b> (or any chart) with a non-default image and replica count:</p>
+<pre>
+helm install my-nginx ./nginx-chart \
+  --set image.repository=nginx,image.tag=1.25.5,replicaCount=4
+</pre>
+  <ul>
+    <li>This sets <code>image.repository</code>, <code>image.tag</code>, and <code>replicaCount</code> without editing <code>values.yaml</code>.</li>
+  </ul>
+
+  <h3>Task 2: Override Values Using a Custom YAML File</h3>
+  <p>Create a <code>myvalues.yaml</code> file:</p>
+<pre>
+replicaCount: 3
+image:
+  repository: nginx
+  tag: "1.25.3"
+resources:
+  requests:
+    memory: 256Mi
+  limits:
+    memory: 400Mi
+</pre>
+  <p>Then install (or upgrade) with your override values:</p>
+<pre>
+helm install my-nginx ./nginx-chart -f myvalues.yaml
+# or
+helm upgrade my-nginx ./nginx-chart -f myvalues.yaml
+</pre>
+
+  <h3>Task 3: Combine <code>--set</code> and <code>-f</code></h3>
+  <pre>
+helm install my-nginx ./nginx-chart -f myvalues.yaml \
+  --set replicaCount=5
+</pre>
+  <ul>
+    <li>If the same value is set in both places, <code>--set</code> wins over <code>-f</code>.</li>
+  </ul>
+
+  <h3>Task 4: Practice Questions</h3>
+  <ol>
+    <li>How to change just the deployment's resource <b>limits</b> at install without changing the chart?</li>
+    <li>If <code>values.yaml</code> sets <code>replicaCount: 2</code> but you use <code>helm install ... --set replicaCount=6</code>, what is the replica count in the cluster?</li>
+    <li>How to deploy with multiple override files (e.g. <code>prod-values.yaml</code> and <code>feature.yaml</code>) in one command?</li>
+  </ol>
+  <p>Answers:</p>
+  <ul>
+    <li>Use <code>--set resources.limits.memory=600Mi</code> at install.</li>
+    <li>It will be 6 (CLI flag always overrides chart value/defaults).</li>
+    <li><code>helm install ... -f prod-values.yaml -f feature.yaml</code> (last file wins in merge conflicts).</li>
+  </ul>
+
+  <h3>Hints and Tips</h3>
+  <ul>
+    <li><b>Dot notation</b> for nested fields: <code>--set resources.requests.cpu=100m</code></li>
+    <li><b>Lists/arrays</b>: Use commas (<code>--set mylist={a,b,c}</code>), or YAML file for complex lists.</li>
+    <li>View final values for a release:<br>
+      <code>helm get values my-nginx</code>
+    </li>
+    <li>Preview rendered YAML with values:<br>
+      <code>helm template my-nginx ./nginx-chart -f myvalues.yaml</code>
+    </li>
+  </ul>
+</section>
+<section>
+  <h2>13. Practice Task: Find and Remove a Vulnerable Image (Step by Step)</h2>
+  <p>
+    <b>Scenario:</b><br>
+    A vulnerable image <code>kodekloud/webapp-color:v1</code> was accidentally deployed to your cluster using Helm. The resource may be in any namespace and you do not know its exact release name. Your job: find which release deployed this image and uninstall it.
+  </p>
+  <pre>
+
+# To check which release uses a specific image in  all namespaces
+# 1. Get your list of releases
+helm ls -A
+
+# 2. For each release, check its manifest for the image
+helm get manifest <release-name> -n prod | grep image:
+# or to check for a specific string in image names (e.g., 'webapp-color:v1'):
+helm get manifest <release-name> -n prod | grep 'webapp-color:v1 '
+</pre>
+  <ol>
+    <li>List releases with <code>helm ls -n &lt;namespace&gt;</code></li>
+    <li>For each release, run <code>helm get manifest &lt;release-name&gt; -n &lt;namespace&gt;</code> and look for the <code>image:</code> lines.</li>
+    <li>If you see an image you don’t want (e.g. containing 'webapp-color:v1'), choose how to handle that release (upgrade, rollback, or uninstall).</li>
+  </ol>
+  <div class="tip">
+    <b>Summary for CKA Helm forensics:</b>
+    <ul>
+      <li>Use <code>helm ls -A</code> for all releases, all namespaces.</li>
+      <li>Use <code>helm get manifest</code> and <code>grep</code> to search images easily.</li>
+      <li>Often a deployment has a label <code>app.kubernetes.io/instance</code> equal to the Helm release name—use <code>kubectl get deploy --show-labels</code> to match.</li>
+      <li>Uninstall via <code>helm uninstall &lt;release&gt; -n &lt;namespace&gt;</code>.</li>
+      <li>Rollback if needed <code>helm rollback ...</code>.</li>
+    </ul>
+</section>
+  <footer>
+    &copy; 2024 Helm and Argo CD Practice Guide
+  </footer>
+</body>
+</html>

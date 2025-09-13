@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CKA Q-11: Sidecar Logging with Environment, Solution, and Verification</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 40px; background: #f9f9f9; }
+    h1 { color: #2962FF; }
+    .section-title { margin-top: 22px; color: #1976d2; }
+    .question-block { background: #fff; border-radius: 6px; box-shadow: 0 2px 6px #ececec; padding: 24px; margin-bottom: 32px; }
+    pre { background: #f3f3f3; padding: 12px; border-radius: 4px; overflow-x: auto; }
+    code { font-family: Consolas, Monaco, monospace; }
+    ul, ol { margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h1>CKA 2025 - Q11: Sidecar Logging Setup, Solution & Verification</h1>
+
+  <div class="question-block">
+    <div class="section-title"><strong>Environment Setup (Practice)</strong></div>
+    <ol>
+      <li>Create the basic deployment and log source:</li>
+    </ol>
+    <pre><code>apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: synergy-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: synergy
+  template:
+    metadata:
+      labels:
+        app: synergy
+    spec:
+      containers:
+        - name: main
+          image: busybox:stable
+          command: ["/bin/sh", "-c"]
+          args:
+            - while true; do date &gt;&gt; /var/log/synergy-deployment.log; sleep 2; done
+          volumeMounts:
+            - name: logs
+              mountPath: /var/log
+      volumes:
+        - name: logs
+          emptyDir: {}
+    </code></pre>
+    <ul>
+      <li>Apply:
+        <pre><code>kubectl apply -f synergy-deployment.yaml</code></pre>
+      </li>
+    </ul>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title"><strong>Question</strong></div>
+    <div>
+      Update the existing Deployment <b>synergy-deployment</b>, adding a co-located container named <b>sidecar</b> using the <code>busybox:stable</code> image to the existing Pod. The new co-located container <b>must run</b> the following command:<br>
+      <pre><code>/bin/sh -c "tail -n+1 -f /var/log/synergy-deployment.log"</code></pre>
+      Use a Volume mounted at <code>/var/log</code> to make the log file <code>synergy-deployment.log</code> available to the co-located container.<br>
+      <b>Do not modify the specification of the existing container other than adding the required.</b>
+      <br><em>Hint: Use a shared volume to expose the log file between the main application container and the sidecar</em>
+    </div>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title"><strong>Solution</strong></div>
+    <ol>
+      <li>
+        Patch the deployment to add a sidecar:
+        <pre><code>kubectl patch deployment synergy-deployment \
+  --type='json' \
+  -p '[{"op": "add", "path": "/spec/template/spec/containers/-", "value": 
+     {"name":"sidecar","image":"busybox:stable","command":["/bin/sh","-c"],"args":["tail -n+1 -f /var/log/synergy-deployment.log"],"volumeMounts":[{"name":"logs","mountPath":"/var/log"}]}}]'
+        </code></pre>
+        <i>Or edit manually with <code>kubectl edit deployment synergy-deployment</code> and add:</i>
+        <pre><code>      - name: sidecar
+        image: busybox:stable
+        command: ["/bin/sh", "-c"]
+        args:
+          - tail -n+1 -f /var/log/synergy-deployment.log
+        volumeMounts:
+          - name: logs
+            mountPath: /var/log
+        </code></pre>
+      </li>
+    </ol>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title"><strong>Verification</strong></div>
+    <ol>
+      <li>
+        Check the sidecar container is present:
+        <pre><code>kubectl get po -l app=synergy -o yaml | grep -A 10 "containers:"</code></pre>
+        Confirm <code>containers</code> includes both <code>main</code> and <code>sidecar</code>.
+      </li>
+      <li>
+        Check log sharing (the sidecar is streaming logs):
+        <pre><code>kubectl logs &lt;pod-name&gt; -c sidecar</code></pre>
+        You should see the log file's contents (dates) being streamed.
+      </li>
+      <li>
+        Ensure the main container is only changed to include the volume, not otherwise altered.
+      </li>
+      <li>
+        (Optional) Check live update:
+        <pre><code>kubectl exec -it &lt;pod-name&gt; -c main -- tail /var/log/synergy-deployment.log
+kubectl logs &lt;pod-name&gt; -c sidecar
+        </code></pre>
+        Output should be similar from both commands.
+      </li>
+    </ol>
+  </div>
+</body>
+</html>

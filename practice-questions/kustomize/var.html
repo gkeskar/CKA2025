@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Kustomize Vars Cheat Sheet</title>
+<style>
+  body {
+    font-family: Arial, sans-serif;
+    max-width: 700px;
+    margin: 2rem auto;
+    line-height: 1.6;
+    background: #f4f4f4;
+    padding: 1rem 2rem;
+    border-radius: 8px;
+  }
+  h1, h2 {
+    color: #2c3e50;
+  }
+  pre {
+    background: #222;
+    color: #f8f8f2;
+    padding: 1rem;
+    border-radius: 5px;
+    overflow-x: auto;
+    font-size: 1rem;
+  }
+  .box {
+    background: white;
+    padding: 1rem 1.5rem;
+    margin-bottom: 1rem;
+    border-radius: 6px;
+    border: 1px solid #ddd;
+  }
+  .flashcard {
+    background: #2a9d8f;
+    color: white;
+    padding: 1rem;
+    border-radius: 8px;
+    margin-bottom: 1rem;
+    cursor: pointer;
+    user-select: none;
+    font-weight: bold;
+    font-size: 1.1rem;
+  }
+  .flashcard-content {
+    display: none;
+    background: #264653;
+    padding: 1rem;
+    border-radius: 8px;
+    margin-bottom: 1rem;
+    white-space: pre-wrap;
+    font-family: monospace;
+  }
+</style>
+</head>
+<body>
+
+<h1>Kustomize Vars Cheat Sheet</h1>
+
+<div class="box">
+  <h2>Basic Structure of <code>vars</code></h2>
+  <pre>vars:
+  - name: VARIABLE_NAME
+    objref:
+      kind: RESOURCE_KIND
+      name: RESOURCE_BASE_NAME
+      apiVersion: API_VERSION
+    fieldref:
+      fieldpath: FIELDPATH_TO_EXTRACT</pre>
+</div>
+
+<div class="box">
+  <h2>Purpose of Each Field</h2>
+  <ul>
+    <li><strong>vars:</strong> Declares variables for substitution.</li>
+    <li><strong>name:</strong> Variable name you use as <code>$(VARIABLE_NAME)</code>.</li>
+    <li><strong>objref:</strong> Reference to a Kubernetes resource <em>(apiVersion, kind, name)</em>.</li>
+    <li><strong>fieldref:</strong> Field path inside the resource to extract value from, commonly <code>metadata.name</code>.</li>
+  </ul>
+</div>
+
+<div class="box">
+  <h2>Example:</h2>
+  <pre>vars:
+  - name: NGINX_CONFIG_NAME
+    objref:
+      kind: ConfigMap
+      name: nginx-config
+      apiVersion: v1
+    fieldref:
+      fieldpath: metadata.name</pre>
+</div>
+
+<div class="box">
+  <h2>Usage in a Pod Spec or Deployment Patch:</h2>
+  <pre>volumes:
+- name: config
+  configMap:
+    name: $(NGINX_CONFIG_NAME)</pre>
+</div>
+
+<hr/>
+
+<h2>Flashcards: Click to reveal answers</h2>
+
+<div class="flashcard" onclick="toggleAnswer(this)">What is <code>vars</code> used for in Kustomize?</div>
+<div class="flashcard-content">Defines variables that store values extracted from Kubernetes resources to be substituted elsewhere in manifests.</div>
+
+<div class="flashcard" onclick="toggleAnswer(this)">What three fields must <code>objref</code> specify?</div>
+<div class="flashcard-content">
+- kind (e.g., Deployment, ConfigMap)<br/>
+- name (resource base name)<br/>
+- apiVersion (e.g., v1)
+</div>
+
+<div class="flashcard" onclick="toggleAnswer(this)">What does <code>fieldref.fieldpath</code> typically point to?</div>
+<div class="flashcard-content">The Kubernetes resource field you want to extract, commonly <code>metadata.name</code> to get the actual resource name.</div>
+
+<div class="flashcard" onclick="toggleAnswer(this)">How do you reference a var in a patch or resource?</div>
+<div class="flashcard-content">Use <code>$(VARIABLE_NAME)</code> syntax.</div>
+
+<div class="flashcard" onclick="toggleAnswer(this)">Why is <code>vars</code> useful when generating ConfigMaps with kustomize?</div>
+<div class="flashcard-content">Because ConfigMaps get a hash suffix on their names, <code>vars</code> lets you dynamically reference their actual generated names in other manifests.</div>
+
+<script>
+function toggleAnswer(element) {
+  let content = element.nextElementSibling;
+  if (content.style.display === "block") {
+    content.style.display = "none";
+  } else

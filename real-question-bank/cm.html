@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Q-01: NGINX TLSv1.3 ConfigMap Task</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #f7fafc; color: #23272e; margin: 40px;}
+    .container { max-width: 850px; margin: auto; background: #fff; padding: 2em 2.5em; border-radius: 8px; box-shadow: 0 2px 14px #0002;}
+    h1 { color: #e67b00; }
+    h2 { color: #0b577e; margin-top: 2em; }
+    code, pre { background: #f4f7fe; border-radius: 3px; color: #174272;}
+    pre { padding: 12px; overflow-x: auto; }
+    ul, ol { margin-left: 2em; }
+    .label { font-weight:bold; color:#cc5500;}
+    .note { background: #fffdd2; padding: .5em .9em; border-left: 5px solid #fbb034; margin: 1em 0;}
+    .cli { color:#1b5066; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <h1>Q-01: NGINX TLSv1.3 ConfigMap Task</h1>
+
+  <section>
+    <h2>Question</h2>
+    <p>
+      An <strong>NGINX Deployment</strong> named <code>nginx-static</code> is running in the <code>nginx-static</code> namespace. It is configured using a <b>ConfigMap</b> named <code>nginx-config</code>. Update the <code>nginx-config</code> ConfigMap to allow <b>only TLSv1.3 connections</b>.
+    </p>
+    <ul>
+      <li>Re-create, restart, or scale resources as necessary for changes to take effect.</li>
+      <li>Test with:<br>
+        <pre><span class="cli">[candidate@cka2025] $ curl --tls-max 1.2 https://web.k8s.local</span></pre>
+        The command should <b>fail</b>, because TLSv1.2 should no longer be supported by NGINX.
+      </li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>Preparation (Setting up test environment)</h2>
+    <ol>
+      <li>Ensure you have a Kubernetes cluster and admin (<code>kubectl</code>) access.</li>
+      <li>
+        Create the namespace (if not present):
+        <pre>kubectl create ns nginx-static</pre>
+      </li>
+      <li>
+        <b>Create TLS certificates and secret (Required for NGINX SSL):</b><br>
+        <pre># Generate self-signed certificate for web.k8s.local
+openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout nginx.key -out nginx.crt \
+  -subj "/CN=web.k8s.local/O=web.k8s.local"
+
+# Create the TLS secret
+kubectl create secret tls nginx-tls -n nginx-static --key=nginx.key --cert=nginx.crt
+
+# Verify the secret is created
+kubectl get secret -n nginx-static</pre>
+      </li>
+      <li>
+        Create the base <code>nginx-config</code> ConfigMap with an NGINX server block, including the <code>ssl_protocols</code> directive:<br>
+<pre>
+kubectl -n nginx-static create configmap nginx-config \
+  --from-literal=default.conf='
+server {
+    listen 443 ssl;
+    server_name web.k8s.local;
+    ssl_certificate     /etc/ssl/certs/nginx.crt;
+    ssl_certificate_key /etc/ssl/private/nginx.key;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    location / {
+        root /usr/share/nginx/html;
+        index index.html;
+    }
+}
+'
+</pre>
+        <div class="note">
+          <b>NOTE:</b> This example includes both TLSv1.2 and TLSv1.3 initially, mirroring a typical real-world config prior to this task.
+        </div>
+      </li>
+      <li>
+        Create the NGINX deployment (depends on TLS secret and ConfigMap):<br>
+        Example manifest:
+<pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-static
+  namespace: nginx-static
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nginx-static
+  template:
+    metadata:
+      labels:
+        app: nginx-static
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:latest
+        volumeMounts:
+        - name: nginx-config
+          mountPath: /etc/nginx/conf.d
+        - name: nginx-certs
+          mountPath: /etc/ssl/certs
+          readOnly: true
+        - name: nginx-keys
+          mountPath: /etc/ssl/private
+          readOnly: true
+      volumes:
+      - name: nginx-config
+        configMap:
+          name: nginx-config
+      - name: nginx-certs
+        secret:
+          secretName: nginx-tls
+          items:
+          - key: tls.crt
+            path: nginx.crt
+      - name: nginx-keys
+        secret:
+          secretName: nginx-tls
+          items:
+          - key: tls.key
+            path: nginx.key
+</pre>
+        <pre>kubectl apply -f nginx-deployment.yaml</pre>
+      </li>
+      <li>
+        Create a Service to expose the NGINX deployment:<br>
+        <pre>kubectl apply -f - <<EOF
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-static
+  namespace: nginx-static
+spec:
+  selector:
+    app: nginx-static
+  ports:
+  - name: https
+    port: 443
+    targetPort: 443
+    nodePort: 30443
+  type: NodePort
+EOF</pre>
+        <p>Or create a separate manifest file <code>service.yaml</code>:</p>
+<pre>
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx-static
+  namespace: nginx-static
+spec:
+  selector:
+    app: nginx-static
+  ports:
+  - name: https
+    port: 443
+    targetPort: 443
+    nodePort: 30443
+  type: NodePort
+</pre>
+        <pre>kubectl apply -f service.yaml</pre>
+      </li>
+      <li>
+        <b>Verify the complete setup:</b>
+        <pre># Check all resources are created
+kubectl get all,secrets,configmap -n nginx-static
+
+# Verify pods are running (not stuck in ContainerCreating)
+kubectl get pods -n nginx-static -o wide
+
+# If pod is stuck, check events for troubleshooting
+kubectl get events -n nginx-static --sort-by='.lastTimestamp'</pre>
+        <div class="note">
+          <b>Important:</b> Pods should be in Running status, not ContainerCreating. If stuck in ContainerCreating, it's usually due to missing TLS secret or ConfigMap.
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Initial Verification (Before ConfigMap Update)</h2>
+    <ol>
+      <li>
+        <b>Get the node IP address:</b>
+        <pre>kubectl get nodes -o wide</pre>
+      </li>
+      <li>
+        <b>Test with TLSv1.2 (should work initially):</b>
+        <pre>curl -k --tls-max 1.2 https://&lt;NODE-IP&gt;:30443 --resolve web.k8s.local:30443:&lt;NODE-IP&gt;</pre>
+      </li>
+      <li>
+        <b>Test with TLSv1.3 (should work):</b>
+        <pre>curl -k --tls-max 1.3 https://&lt;NODE-IP&gt;:30443 --resolve web.k8s.local:30443:&lt;NODE-IP&gt;</pre>
+      </li>
+    </ol>
+    <div class="note">
+      <b>Expected:</b> Both TLSv1.2 and TLSv1.3 connections should succeed before the ConfigMap update. Replace <code>&lt;NODE-IP&gt;</code> with the actual node IP from step 1.
+    </div>
+  </section>
+
+  <section>
+    <h2>Solution</h2>
+    <ol>
+      <li>
+        <b>Update the ConfigMap</b> to allow <b>only TLSv1.3</b>:
+        <ol>
+          <li>Edit the <code>nginx-config</code> ConfigMap (remove <code>TLSv1.2</code>):<br>
+<pre>kubectl -n nginx-static edit configmap nginx-config</pre>
+Then, in the <code>default.conf</code> content:
+<pre>
+ssl_protocols       TLSv1.3;
+</pre>
+          </li>
+          <li>Or patch using:
+<pre>
+kubectl -n nginx-static create configmap nginx-config --from-literal=default.conf='
+server {
+    listen 443 ssl;
+    server_name web.k8s.local;
+    ssl_certificate     /etc/ssl/certs/nginx.crt;
+    ssl_certificate_key /etc/ssl/private/nginx.key;
+    ssl_protocols       TLSv1.3;
+    location / {
+        root /usr/share/nginx/html;
+        index index.html;
+    }
+}
+' -o yaml --dry-run=client | kubectl replace -f -
+</pre>
+          </li>
+        </ol>
+      </li>
+      <li>
+        <b>Restart the NGINX pods</b> to pick up the new ConfigMap:
+        <pre>
+kubectl -n nginx-static rollout restart deployment nginx-static
+        </pre>
+        <div class="note">
+          Alternatively, you could delete the pod(s) or scale replicas, but <code>rollout restart</code> is simplest.
+        </div>
+      </li>
+      <li>
+        <b>Wait for pods to be ready:</b>
+        <pre>kubectl -n nginx-static get pods</pre>
+      </li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Verification</h2>
+    <ol>
+      <li>
+        <b>Get the node IP address:</b>
+        <pre>kubectl get nodes -o wide</pre>
+      </li>
+      <li>
+        Test that connections with <b>TLSv1.2</b> are <b>rejected</b> (should fail):
+        <pre>curl -k --tls-max 1.2 https://172.30.2.2:30443 --resolve web.k8s.local:30443:172.30.2.2</pre>
+        <div class="note">Replace <code>172.30.2.2</code> with your actual node IP from step 1.</div>
+        If configured correctly, you should see an error, e.g.:
+        <pre>
+curl: (35) error:1409442E:SSL routines:ssl3_read_bytes:tlsv1 alert protocol version
+        </pre>
+      </li>
+      <li>
+        Test that connections with <b>TLSv1.3</b> are <b>accepted</b>:
+        <pre>curl -k --tls-max 1.3 https://172.30.2.2:30443 --resolve web.k8s.local:30443:172.30.2.2</pre>
+        <div class="note">Replace <code>172.30.2.2</code> with your actual node IP from step 1.</div>
+        Should return NGINX default/index page output.
+      </li>
+      <li>
+        Optionally, check pod logs for errors:
+        <pre>kubectl -n nginx-static logs deployment/nginx-static</pre>
+      </li>
+      <li>
+        Confirm <b>no pods are crashing</b> and <b>deployment is healthy</b>:
+        <pre>kubectl -n nginx-static get deploy,pods</pre>
+      </li>
+    </ol>
+    <div class="note">
+      <b>Expected:</b> TLSv1.2 requests fail, TLSv1.3 requests succeed, and NGINX deployment is running without errors.
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

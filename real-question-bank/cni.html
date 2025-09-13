@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Install Calico CNI on Kubernetes Cluster (with CRDs)</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #f7fafc; color: #1b2630; margin: 36px;}
+    .container { max-width: 900px; margin: auto; background: #fff; padding: 2.2em 3em; border-radius: 11px; box-shadow: 0 3px 18px #0002;}
+    h1 { color: #1869b7; }
+    h2 { color: #15506c; }
+    h3 { color: #b65710; margin-bottom: .4em;}
+    code, pre { background: #f3f6fb; border-radius: 4px; color: #1f3350; }
+    pre { padding: 12px; overflow-x: auto; }
+    ul, ol { margin-left: 2em; }
+    .note { background: #fff6cc; padding: .7em 1em; border-left: 5px solid #e6c200; margin: 1em 0;}
+    .important { background: #ffe0e4; color: #9c1c23; padding: .5em .9em; border-left: 5px solid #e94444;}
+    a { color: #1869b7;}
+    .section { margin-bottom: 2.5em;}
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <h1>Install Calico CNI and CRDs on a Kubernetes Cluster</h1>
+
+  <div class="section">
+    <h2>Question</h2>
+    <p>
+      Install and configure a <strong>Container Network Interface (CNI)</strong> that supports Kubernetes NetworkPolicies on your cluster.<br>
+      <strong>Requirement:</strong> Use <b>Calico v3.28.2</b> with all <b>CustomResourceDefinitions (CRDs)</b> via the official <code>tigera-operator.yaml</code>.
+      <br><br>
+      Reference manifest:<br>
+      <a href="https://raw.githubusercontent.com/projectcalico/calico/v3.28.2/manifests/tigera-operator.yaml" target="_blank">
+        https://raw.githubusercontent.com/projectcalico/calico/v3.28.2/manifests/tigera-operator.yaml
+      </a>
+      <br>
+      <small>Ensure Calico is fully installed and ready for NetworkPolicy use.</small>
+    </p>
+  </div>
+
+  <div class="section">
+    <h2>Preparation</h2>
+    <ol>
+      <li>
+        <b>Ensure your Kubernetes cluster is initialized and ready for CNI installation.</b>
+        <ul>
+          <li>If using kubeadm/init, <strong>do not install any CNI</strong> until you follow this guide.</li>
+          <li>Verifying nodes (before CNI):<br>
+            <pre>kubectl get nodes</pre>
+            <div class="note">Nodes may show as <code>NotReady</code> until a CNI is applied. This is expected.</div>
+          </li>
+        </ul>
+      </li>
+      <li>
+        <b>Remove any previously installed CNI manifests</b> (e.g., Flannel, Weave).
+      </li>
+    </ol>
+  </div>
+
+  <div class="section">
+    <h2>Solution: Install Calico (with CRDs via Tigera Operator)</h2>
+    <ol>
+      <li>
+        <b>Step 1: Install Tigera Operator + Calico CRDs</b> <br>
+        <pre>
+kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.28.2/manifests/tigera-operator.yaml
+        </pre>
+        <div class="note">
+          This deploys the <b>Tigera Operator</b> and <b>all required CRDs</b> for Calico.
+        </div>
+      </li>
+      <li>
+        <b>Step 2: Install Calico Default Custom Resources</b> <br>
+        <pre>
+kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.28.2/manifests/custom-resources.yaml
+        </pre>
+        <div class="note">
+          <b>Important</b>: Make sure to use <code>kubectl create -f</code> or <code>kubectl apply -f</code> just once per cluster for these resources.
+        </div>
+      </li>
+      <li>
+        <b>Step 3: Wait for Calico to be Ready</b><br>
+        <pre>
+kubectl get pods -n calico-system
+        </pre>
+        All pods (e.g., <code>calico-kube-controllers</code>, <code>calico-node</code>, <code>tigera-operator</code>) should have STATUS <b>Running</b> and <b>READY</b>.
+      </li>
+    </ol>
+  </div>
+
+  <div class="section">
+    <h2>Verification</h2>
+    <ol>
+      <li>
+        <b>Check Calico System Pods:</b>
+        <pre>
+kubectl get pods -n calico-system
+        </pre>
+        All pods should be <code>Running</code>.
+      </li>
+      <li>
+        <b>Check Node Readiness:</b>
+        <pre>
+kubectl get nodes
+        </pre>
+        All nodes should now show <b>Ready</b>.
+      </li>
+      <li>
+        <b>Check Calico CRDs:</b>
+        <pre>
+kubectl get crd | grep calico
+        </pre>
+        You should see a list of CRDs (e.g., <code>felixconfigurations.crd.projectcalico.org</code>, <code>networkpolicies.crd.projectcalico.org</code> etc.).
+      </li>
+      <li>
+        <b>(Optional) Test a NetworkPolicy:</b>
+        <pre>
+kubectl get networkpolicy -A
+        </pre>
+        This will confirm that the CRDs for NetworkPolicy are installed and Calico is handling them.
+      </li>
+    </ol>
+    <div class="note">
+      <b>Success:</b> Your Kubernetes cluster is now using Calico v3.28.2 with operator-based install and all CRDs ready. Nodes should be <b>Ready</b>, pods in <b>calico-system</b> are <b>Running</b>, and you're ready to use NetworkPolicies!
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

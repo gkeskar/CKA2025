@@ -1,0 +1,151 @@
+<h2>CKA Practice: Sample Cluster Upgrade Tasks (Exam Style)</h2>
+
+<h3>Task 1: Upgrade Entire Cluster to v1.29.3</h3>
+<ul>
+  <li>
+    <b>Upgrade the Kubernetes cluster control plane to version 1.29.3.</b>
+    <ul>
+      <li>
+        Upgrade the <b>controlplane node first</b> using kubeadm, then follow with kubelet and kubectl.
+      </li>
+      <li>
+        <b>Then upgrade all worker nodes</b> (node01, node02, etc.) to the same version.
+      </li>
+      <li>
+        <b>Ensure minimal traffic disruption</b> (cordon/uncordon as needed).
+      </li>
+      <li>
+        All repositories are already present and properly configured.
+      </li>
+    </ul>
+  </li>
+</ul>
+<details>
+  <summary><b>Show Solution/Workflow</b></summary>
+  <ol>
+    <li><b>On controlplane node:</b>
+      <pre>
+kubectl cordon controlplane
+sudo apt-mark unhold kubeadm
+sudo apt-get update
+sudo apt-get install -y kubeadm=1.29.3-00
+sudo apt-mark hold kubeadm
+sudo kubeadm upgrade plan
+sudo kubeadm upgrade apply v1.29.3
+sudo apt-mark unhold kubelet kubectl
+sudo apt-get install -y kubelet=1.29.3-00 kubectl=1.29.3-00
+sudo apt-mark hold kubelet kubectl
+sudo systemctl daemon-reload
+sudo systemctl restart kubelet
+kubectl uncordon controlplane
+      </pre>
+    </li>
+    <li><b>Repeat for each worker node:</b>
+      <pre>
+kubectl cordon node01
+sudo apt-mark unhold kubeadm
+sudo apt-get update
+sudo apt-get install -y kubeadm=1.29.3-00
+sudo apt-mark hold kubeadm
+sudo kubeadm upgrade node
+sudo apt-mark unhold kubelet kubectl
+sudo apt-get install -y kubelet=1.29.3-00 kubectl=1.29.3-00
+sudo apt-mark hold kubelet kubectl
+sudo systemctl daemon-reload
+sudo systemctl restart kubelet
+kubectl uncordon node01
+      </pre>
+    </li>
+    <li><b>Verify:</b>
+      <pre>
+kubectl get nodes
+      </pre>
+    </li>
+  </ol>
+</details>
+
+<hr/>
+
+<h3>Task 2: Upgrade Control Plane Only</h3>
+<ul>
+  <li>
+    <b>Upgrade the API server/control plane to v1.28.6.</b>
+    <ul>
+      <li>Upgrade only the controlplane node.</li>
+      <li>Leave worker nodes at their current version.</li>
+      <li>Ensure new pods do not schedule on the controlplane during the upgrade.</li>
+    </ul>
+  </li>
+</ul>
+<details>
+  <summary><b>Show Solution/Workflow</b></summary>
+  <ol>
+    <li><b>On controlplane node:</b>
+      <pre>
+kubectl cordon controlplane
+sudo apt-mark unhold kubeadm
+sudo apt-get update
+sudo apt-get install -y kubeadm=1.28.6-00
+sudo apt-mark hold kubeadm
+sudo kubeadm upgrade apply v1.28.6
+sudo apt-mark unhold kubelet kubectl
+sudo apt-get install -y kubelet=1.28.6-00 kubectl=1.28.6-00
+sudo apt-mark hold kubelet kubectl
+sudo systemctl daemon-reload
+sudo systemctl restart kubelet
+kubectl uncordon controlplane
+      </pre>
+    </li>
+  </ol>
+</details>
+
+<hr/>
+
+<h3>Task 3: Upgrade a Specific Worker Node</h3>
+<ul>
+  <li>
+    <b>Upgrade node <code>node01</code> to version 1.27.4.</b>
+    <ul>
+      <li>Ensure minimal traffic impact.</li>
+      <li>Leave other nodes untouched.</li>
+    </ul>
+  </li>
+</ul>
+<details>
+  <summary><b>Show Solution/Workflow</b></summary>
+  <ol>
+    <li><b>On node01:</b>
+      <pre>
+kubectl cordon node01
+sudo apt-mark unhold kubeadm
+sudo apt-get update
+sudo apt-get install -y kubeadm=1.27.4-00
+sudo apt-mark hold kubeadm
+sudo kubeadm upgrade node
+sudo apt-mark unhold kubelet kubectl
+sudo apt-get install -y kubelet=1.27.4-00 kubectl=1.27.4-00
+sudo apt-mark hold kubelet kubectl
+sudo systemctl daemon-reload
+sudo systemctl restart kubelet
+kubectl uncordon node01
+      </pre>
+    </li>
+    <li><b>Confirm the node reports version 1.27.4:</b>
+      <pre>kubectl get nodes</pre>
+    </li>
+  </ol>
+</details>
+
+<hr/>
+
+<div class="tip">
+  <b>Tips for the exam:</b>
+  <ul>
+    <li>Always upgrade <b>kubeadm first</b> on the node/role you’re upgrading.</li>
+    <li><b>Cordon</b> before, and <b>uncordon</b> after upgrading any node (to avoid unwanted traffic schedule).</li>
+    <li>Use <code>kubeadm upgrade apply</code> for control plane, <code>kubeadm upgrade node</code> for workers.</li>
+    <li><b>kubectl get nodes</b> quickly confirms the upgrade version for all nodes.</li>
+    <li><b>If a repo or package seems missing, your exam image is broken—call the proctor!</b></li>
+    <li>Use <code>apt-cache policy kubeadm</code> to see versions (if needed, but rarely in CKA).</li>
+  </ul>
+</div>

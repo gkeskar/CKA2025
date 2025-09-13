@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Kubernetes Gateway API Migration Task</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #f7fafc; color: #203035; margin: 36px;}
+    .container { max-width: 850px; background: #fff; padding: 2em 2.5em; border-radius: 10px; margin: auto; box-shadow: 0 2px 16px #0002;}
+    h1 { color: #bb2736; }
+    h2 { color: #0a446b; margin-top: 2em; }
+    code, pre { background: #f3f7fb; border-radius: 4px; color: #1b4663;}
+    pre { padding: 12px; overflow-x: auto; }
+    ul, ol { margin-left: 2em; }
+    .note { background: #ffeebb; padding: .5em .9em; border-left: 5px solid #fbb034; margin: 1em 0;}
+    .cli { color:#215087; }
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <h1>Kubernetes Gateway API Migration Task</h1>
+
+  <section>
+    <h2>Question</h2>
+    <p>
+      Migrate an existing web application from <b>Ingress</b> to <b>Gateway API</b>, maintaining HTTPS access.
+      <ul>
+        <li>A <b>GatewayClass</b> named <code>nginx</code> is installed in the cluster.</li>
+        <li>
+          1. Create a <b>Gateway</b> named <code>web-gateway</code> with hostname <code>gateway.web.k8s.local</code>.<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;It must maintain TLS and listener config from the existing Ingress named <code>web</code>.
+        </li>
+        <li>
+          2. Create an <b>HTTPRoute</b> named <code>web-route</code> with hostname <code>gateway.web.k8s.local</code>.<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;It must maintain routing rules from the existing <b>Ingress</b> resource named <code>web</code>.
+        </li>
+        <li>
+          3. Test Gateway API configuration with:
+          <pre><span class="cli">curl https://gateway.web.k8s.local</span></pre>
+        </li>
+        <li>
+          4. Delete the existing Ingress resource named <b>web</b>.
+        </li>
+      </ul>
+    </p>
+  </section>
+
+  <section>
+    <h2>NGINX Gateway API Setup Steps</h2>
+    <ol>
+      <li>
+        <b>Step 1: Install Gateway API CRDs</b><br>
+        <pre>kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.1.0/standard-install.yaml</pre>
+      </li>
+      <li>
+        <b>Step 2: Install NGINX Gateway Fabric CRDs</b><br>
+        <pre>kubectl apply -f https://raw.githubusercontent.com/nginxinc/nginx-gateway-fabric/v1.4.0/deploy/crds.yaml</pre>
+      </li>
+      <li>
+        <b>Step 3: Install NGINX Gateway Fabric</b><br>
+        <pre>kubectl apply -f https://raw.githubusercontent.com/nginxinc/nginx-gateway-fabric/v1.4.0/deploy/default/deploy.yaml</pre>
+      </li>
+      <li>
+        <b>Step 4: Verify Installation</b><br>
+        <pre>kubectl get gatewayclass
+kubectl get pods -n nginx-gateway</pre>
+      </li>
+      <li>
+        <b>Step 5: Create Sample Application</b><br>
+        <pre># Create sample app
+kubectl create deployment web --image=nginx
+kubectl expose deployment web --port=80</pre>
+      </li>
+      <li>
+        <b>Step 6: Create TLS Secret</b><br>
+        <pre># Generate a self-signed certificate for web.k8s.local
+openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout web.key -out web.crt \
+  -subj "/CN=web.k8s.local/O=web.k8s.local"
+
+# Create the TLS secret
+kubectl create secret tls web-tls --key=web.key --cert=web.crt</pre>
+      </li>
+      <li>
+        <b>Step 7: Create Ingress with TLS Configuration</b><br>
+        <pre>kubectl apply -f - <<EOF
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  tls:
+  - hosts:
+    - web.k8s.local
+    secretName: web-tls
+  rules:
+  - host: web.k8s.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: web
+            port:
+              number: 80
+EOF</pre>
+        <p>Or create a separate manifest file <code>web-ingress-tls.yaml</code>:</p>
+<pre>
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+spec:
+  tls:
+  - hosts:
+    - web.k8s.local
+    secretName: web-tls
+  rules:
+  - host: web.k8s.local
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: web
+            port:
+              number: 80
+</pre>
+        <pre>kubectl apply -f web-ingress-tls.yaml</pre>
+      </li>
+      <li>
+        <b>Step 8: Verify the Setup</b><br>
+        <pre># Check ingress with TLS
+kubectl get ingress web
+kubectl describe ingress web
+
+# Verify TLS secret
+kubectl get secret web-tls
+kubectl describe secret web-tls</pre>
+      </li>
+    </ol>
+    <div class="note">
+      <b>Result:</b> NGINX GatewayClass named <code>nginx</code> is now available for Gateway API migration practice.
+    </div>
+  </section>
+
+  <section>
+    <h2>Solution</h2>
+    <ol>
+      <li>
+        <b>Create the Gateway resource (<code>web-gateway</code>)</b>.<br>
+        Sample manifest (edit for your ingress' TLS secret/service and namespace):
+<pre>
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: Gateway
+metadata:
+  name: web-gateway
+  namespace: default
+spec:
+  gatewayClassName: nginx
+  listeners:
+  - name: https
+    hostname: gateway.web.k8s.local
+    port: 443
+    protocol: HTTPS
+    tls:
+      mode: Terminate
+      certificateRefs:
+      - kind: Secret
+        name: <b>&lt;tls-secret-name-from-ingress&gt;</b>
+</pre>
+        <pre>kubectl apply -f web-gateway.yaml</pre>
+      </li>
+      <li>
+        <b>Create the HTTPRoute resource (<code>web-route</code>)</b>.<br>
+        Sample manifest (map rules from Ingress):
+<pre>
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: HTTPRoute
+metadata:
+  name: web-route
+  namespace: default
+spec:
+  hostnames:
+    - gateway.web.k8s.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: <b>&lt;web-service-name&gt;</b>
+          port: 80
+  parentRefs:
+    - name: web-gateway
+</pre>
+        <pre>kubectl apply -f web-route.yaml</pre>
+        <div class="note">Adjust hostnames, path rules, and backendRefs to match your current <b>Ingress</b> resource.</div>
+      </li>
+      <li>
+        <b>Wait for Gateway and HTTPRoute to be accepted and Addressed:</b>
+        <pre>
+kubectl get gateways
+kubectl get httproutes
+        </pre>
+        <b>Check for .status.accepted: true and a valid .status.addresses[].value field.</b>
+      </li>
+      <li>
+        <b>Test Gateway with provided curl command:</b>
+        <pre>curl https://gateway.web.k8s.local</pre>
+        The output should match your service/app, as it did with the original Ingress.
+      </li>
+      <li>
+        <b>Delete the original Ingress (once Gateway+HTTPRoute work):</b>
+        <pre>kubectl delete ingress web</pre>
+      </li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Verification</h2>
+    <ol>
+      <li>
+        <b>Test HTTPS access with curl:</b>
+        <pre> 
+            k get svc -n nginx-gateway => get port # of the service
+            k get pods -o wide => get the node where pod is running
+            k get nodes -o wide => get ip of the node
+            curl -k https://gateway.web.k8s.local:32354 --resolve gateway.web.k8s.local:32354:172.30.2.2</pre>
+        Should return the correct app content.
+      </li>
+    </ol>
+    <div class="note">
+      <b>Success:</b> Web app is accessible over HTTPS using Gateway API, with original routing/TLS maintained, and Ingress is removed.
+    </div>
+  </section>
+
+</div>
+</body>
+</html>

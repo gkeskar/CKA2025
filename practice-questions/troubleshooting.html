@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>CKA Troubleshooting Practice Tasks & Examples</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 950px; margin: 28px auto; color: #24354b; }
+    h1, h2, h3 { color: #1a2940; }
+    pre { background: #f6f8fa; border-left: 4px solid #2b7ca8; padding: 10px 16px; margin: 10px 0 20px 0; }
+    ul, ol { margin-left: 1.5em; }
+    .tip { background: #e6f2ff; border-left: 6px solid #3399FF; padding: 12px; margin: 16px 0; }
+    section { margin-bottom: 36px; }
+    .ex { font-style: italic; color: #41698c; }
+    table { border-collapse: collapse; width: 100%; margin: 18px 0; }
+    th, td { border: 1px solid #bbb; padding: 6px 8px; }
+    th { background:#e2eefa; }
+  </style>
+</head>
+<body>
+
+<h1>CKA Troubleshooting Practice Tasks &amp; Examples</h1>
+
+<section>
+  <h2>Troubleshooting: Kubelet Not Running on Node</h2>
+  <ol>
+    <li>
+      There seems to be an issue with the kubelet not running on <code>cluster3-node1</code>. Fix it and confirm that the cluster has node <code>cluster3-node1</code> available in <b>Ready</b> state afterwards. You should be able to schedule a Pod on <code>cluster3-node1</code> afterwards.
+    </li>
+    <li>
+      Write the reason of the issue into <code>/opt/course/18/reason.txt</code>.
+    </li>
+  </ol>
+  <details>
+    <summary><b>Show Solution &amp; Explanation</b></summary>
+    <div style="margin-top:12px;">
+      <ol>
+        <li>
+          <b>Check node status in the control plane:</b>
+          <pre>kubectl get node</pre>
+          <div class="ex">
+            Example:
+            <br>NAME                     STATUS     ROLES           AGE   VERSION<br>
+            cluster3-controlplane1   Ready      control-plane   14d   v1.31.1<br>
+            cluster3-node1           NotReady   &lt;none&gt;          14d   v1.31.1
+          </div>
+        </li>
+        <li>
+          <b>SSH to the node and check kubelet status:</b>
+          <pre>ssh cluster3-node1
+ps aux | grep kubelet
+service kubelet status</pre>
+          <span>Expected output if kubelet is <b>not running</b> and <b>wrong path specified</b>:</span>
+          <pre>● kubelet.service - kubelet: The Kubernetes Node Agent
+   Loaded: loaded (/lib/systemd/system/kubelet.service; enabled; vendor preset: enabled)
+  Drop-In: /usr/lib/systemd/system/kubelet.service.d
+           └─10-kubeadm.conf
+   Active: inactive (dead) (Result: exit-code) ...
+ Process: ... ExecStart=/usr/local/bin/kubelet ...
+ Main PID: ... (code=exited, status=203/EXEC)
+...
+-bash: /usr/local/bin/kubelet: No such file or directory
+          </pre>
+        </li>
+        <li>
+          <b>Find correct path and update kubelet service config if needed:</b>
+          <pre>
+whereis kubelet            # Look for actual kubelet binary location
+vim /usr/lib/systemd/system/kubelet.service.d/10-kubeadm.conf
+          </pre>
+          <span>Correct the path (e.g. <code>/usr/bin/kubelet</code>)</span>
+        </li>
+        <li>
+          <b>Reload systemd and restart kubelet:</b>
+          <pre>
+systemctl daemon-reload
+service kubelet restart
+service kubelet status
+          </pre>
+          <span>
+            If successful, <b>kubelet.service</b> should now be <code>active (running)</code>.
+          </span>
+        </li>
+        <li>
+          <b>Check node is now Ready:</b>
+          <pre>kubectl get nodes</pre>
+        </li>
+        <li>
+          <b>Write the root cause to the required file:</b>
+          <pre>echo "wrong path to kubelet binary specified in service config" > /opt/course/18/reason.txt</pre>
+        </li>
+      </ol>
+      <div class="tip">
+        <strong>Tip:</strong> For kubelet/systemd troubleshooting, check <code>systemctl status kubelet</code> and <code>journalctl -u kubelet</code> for more logs. 
+        Try running the configured ExecStart command directly if the service won’t start.
+      </div>
+    </div>
+  </details>
+</section>
+
+<section>
+  <h2>Flowchart: Kubernetes Cluster Troubleshooting</h2>
+  <img src="https://raw.githubusercontent.com/cloudnativejapan/cka-troubleshooting-flowchart/main/cka-troubleshooting-flowchart.png" alt="CKA Troubleshooting Flowchart" style="max-width:100%;border:1px solid #aaa;margin-bottom:20px;">
+  <div class="tip">
+    <b>Tip:</b> Always start with <code>kubectl get nodes</code> and <code>kubectl get pods -n kube-system</code> for a quick cluster health snapshot.
+  </div>
+</section>
+
+<section>
+  <h2>Practice Tasks &amp; Example Commands</h2>
+
+  <ol>
+    <li>
+      <strong>For pods in pending state</strong>
+      <pre>kubectl describe pod <pod-name></pre>
+      <div class="ex">Check if pod is schedule on a node and node in not ready, if so uncordon the node<br>
+      <code>kubectl k get nodes </code>
+      <div class="ex">Check if node is unschedulable<br>
+      <code>k uncordon node01</code><br>
+    </li>
+    <li>
+      <strong>Check if the Kubernetes API Server is Running</strong>
+      <pre>kubectl get nodes</pre>
+      <div class="ex">If connection refused or timeout:<br>
+      <code>ps -ef | grep kube-apiserver</code><br>
+      <code>ls /etc/kubernetes/manifests/</code> (look for <code>kube-apiserver.yaml</code>)</div>
+    </li>
+    <li>
+      <strong>Check all running containers on the node using crictl (works even if API server/etcd is down)</strong>
+      <pre>crictl ps -a</pre>
+      <pre>crictl ps -a | grep kube-apiserver</pre>
+      <pre>crictl logs <containerid></pre> 
+      <div class="ex"><code> Check logs for failing container </code>
+
+      <div class="ex">Look for critical containers like <code>kube-apiserver</code>, <code>etcd</code>, <code>kube-controller-manager</code>, and <code>kube-scheduler</code> (typically marked as "Created" or "Running"). 
+      <br>If they aren't running, or restarting, address image, manifest, or disk issues at the node level—even when <code>kubectl</code> doesn’t work!</div>
+    </li>
+    <li>
+      <strong>Troubleshoot kubelet Not Ready</strong>
+      <pre>systemctl status kubelet
+journalctl -u kubelet | tail -50</pre>
+      <div class="ex">Check for cgroup, runtime, or config file errors.</div>
+    </li>
+
+    <li>
+      <strong>Verify Scheduler and Controller Manager Status</strong>
+      <pre>kubectl get pods -n kube-system
+ls /etc/kubernetes/manifests/
+cat /etc/kubernetes/manifests/kube-scheduler.yaml</pre>
+      <div class="ex">If pod not running, check static manifests and <code>journalctl -u kubelet</code>.</div>
+    </li>
+
+    <li>
+      <strong>Test and Debug Kubeconfig Issues</strong>
+      <pre>echo $KUBECONFIG
+ls ~/.kube/config
+kubectl config view
+kubectl cluster-info</pre>
+      <div class="ex">Edit or export <code>KUBECONFIG</code> as needed for your shell.</div>
+    </li>
+
+    <li>
+      <strong>Check and Debug Static Pod Issues</strong>
+      <pre>ls /etc/kubernetes/manifests/
+cat /etc/kubernetes/manifests/&lt;pod&gt;.yaml
+kubectl logs &lt;pod&gt; -n kube-system
+ls /var/log/pods/</pre>
+      <div class="ex">Observe if manifests have errors; check events with <code>kubectl describe pod ...</code>.</div>
+    </li>
+
+    <li>
+      <strong>Debug etcd Issues</strong>
+      <pre>kubectl get pods -n kube-system | grep etcd
+cat /etc/kubernetes/manifests/etcd.yaml
+journalctl -u kubelet | grep etcd
+# With Docker:
+docker logs $(docker ps | grep etcd | awk '{print \$1}')</pre>
+      <div class="ex">Check endpoints, certs, and ports inside the manifest YAML.</div>
+    </li>
+
+    <li>
+      <strong>Use Events and Resource Descriptions for Clues</strong>
+      <pre>kubectl describe pod &lt;pod&gt; -n &lt;namespace&gt;
+kubectl get events --sort-by=.lastTimestamp</pre>
+    </li>
+
+    <li>
+      <strong>Restart a Failed Control Plane Pod</strong>
+      <pre>mv /etc/kubernetes/manifests/kube-apiserver.yaml /tmp/
+# wait, then move it back to restore
+mv /tmp/kube-apiserver.yaml /etc/kubernetes/manifests/
+</pre>
+      <div class="ex">Kubelet will automatically recreate the pod when the manifest is restored.</div>
+    </li>
+  </ol>
+</section>
+<section style="margin:30px 0 30px 0; padding:24px; background:#fffdf6; border-radius:9px; box-shadow:0 2px 4px rgba(0,0,0,0.03);">
+  <h2 style="color:#8a5400; font-size:1.22em;">Troubleshooting: <code>rpc error: code = Unknown desc = error occurred when try to find container</code></h2>
+  <div style="background:#ffeccc; padding:12px 15px; border-left:5px solid #ffb025; border-radius:6px; margin-bottom:22px;">
+    <b>Scenario:</b>
+    You receive an error like:<br>
+    <pre style="margin-top:8px;background:#f6f8fa; border-left:3px solid #eea918;">rpc error: code = Unknown desc = error occurred when try to find container ...</pre>
+    This often occurs when trying to use <code>kubectl logs</code>, <code>kubectl exec</code>, or similar commands on a container or pod that is no longer present or the underlying runtime cannot access.
+  </div>
+  
+  <h3 style="color:#ac6d00;">Possible Causes</h3>
+  <ul>
+    <li>The container or pod has already been <b>exited</b>, <b>deleted</b>, or <b>garbage collected</b>.</li>
+    <li>The container runtime (<code>containerd</code>, <code>docker</code>, <code>cri-o</code>) is down or misbehaving.</li>
+    <li>Incorrect or stale container ID is being referenced.</li>
+    <li>Underlying node is under resource pressure or has filesystem issues.</li>
+  </ul>
+  
+  <h3 style="color:#ac6d00;">Steps to Diagnose and Resolve</h3>
+  <ol>
+    <li>
+      <b>Check if the pod/container is still running:</b><br>
+      <pre>kubectl get pods -A</pre>
+      <pre>crictl ps -a</pre>
+      <div class="ex" style="color:#444;">If the pod/container is not listed or status is not "Running", it cannot be accessed for logs/exec.</div>
+    </li>
+    <li>
+      <b>Check the container runtime status:</b><br>
+      <pre>systemctl status containerd</pre>
+      <pre>journalctl -u containerd | tail -50</pre>
+      <div class="ex" style="color:#444;">Look for runtime crashes, errors, or restarts.</div>
+    </li>
+    <li>
+      <b>Check kubelet logs for errors:</b>
+      <pre>journalctl -u kubelet | grep error</pre>
+    </li>
+    <li>
+      <b>Check for node resource or disk issues:</b>
+      <pre>df -h
+free -m</pre>
+    </li>
+    <li>
+      <b>If the pod or container was deleted:</b>
+      <br />Recreate it if you still need it.
+      <pre>kubectl delete pod &lt;pod-name&gt;  # (if needed)
+kubectl apply -f &lt;pod-manifest.yaml&gt;</pre>
+      <div class="ex" style="color:#444;">If working with a Deployment or ReplicaSet, scaling down and then up will recreate the pod:</div>
+      <pre>kubectl scale deployment &lt;deployment-name&gt; --replicas=0
+kubectl scale deployment &lt;deployment-name&gt; --replicas=1</pre>
+    </li>
+    <li>
+      <b>Retry your logs/exec/attach command on the new or running pod.</b>
+    </li>
+  </ol>
+  <div class="tip" style="background:#f2ffe1; padding:10px 13px; border-left:5px solid #65a700; border-radius:6px; margin-top:14px;">
+    <b>Exam/Real-World Tip:</b><br>
+    If you see this error, immediately verify whether the container actually exists and is running, check for node/container runtime health, and regenerate pods as needed.<br>
+    For persistent issues, look into node-level logs and system state for underlying problems.
+  </div>
+</section>
+
+<section>
+  <h2>Troubleshooting: Certificates, Ports, and Manifest Paths</h2>
+  <h3>Common Issues &amp; What to Check</h3>
+  <ul>
+    <li>
+      <b>Invalid or expired certificate:</b> 
+      <span class="ex">Pods won't start, cluster comms fail, or you see <code>certificate has expired or is not yet valid</code>.</span>
+    </li>
+    <li>
+      <b>Wrong port in manifest:</b>
+      <span class="ex">API server, etcd, or component not responding; check for <code>connection refused</code> on wrong port.</span>
+    </li>
+    <li>
+      <b>Incorrect cert/key path in pod manifest:</b>
+      <span class="ex">Control-plane pod crashing, logs showing <code>no such file or directory</code> or <code>permission denied</code>.</span>
+    </li>
+  </ul>
+
+  <h3>Commands and Checks</h3>
+  <pre># Find and inspect static pod manifests for errors:
+ls /etc/kubernetes/manifests/
+cat /etc/kubernetes/manifests/kube-apiserver.yaml
+cat /etc/kubernetes/manifests/etcd.yaml
+
+# Check if cert files exist and are readable
+ls -l /etc/kubernetes/pki/
+# Check cert validity
+openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -dates
+
+# Check for open ports
+netstat -lnptu | grep 2379       # ETCD
+netstat -lnptu | grep 6443       # Kubernetes API server
+# Or use ss:
+ss -lntp | grep 2379
+</pre>
+  <pre># Check kubectl, pod, or kubelet logs for clues
+kubectl logs &lt;pod&gt; -n kube-system
+journalctl -u kubelet | tail -50
+cat /var/log/pods/&lt;logfile&gt;
+
+# Search logs and events for error strings (no such file, permission denied, certificate, connection refused, x509 error)
+</pre>
+</section>
+
+<section>
+  <h3>Practice Tasks - Certificates, Ports, Manifest Path Issues</h3>
+  <ol>
+    <li>
+      <b>Detect and Fix Invalid Certificate Path</b>
+      <div class="ex">
+        - apiserver pod is <b>CrashLoopBackOff</b>; logs: <code>no such file or directory: /etc/kubernetes/pki/nonexistent.crt</code><br />
+        - Fix by editing <code>/etc/kubernetes/manifests/kube-apiserver.yaml</code> and correcting <code>--tls-cert-file</code>.<br />
+        - Save and confirm recovery.
+      </div>
+    </li>
+    <li>
+      <b>Correct an Invalid etcd Port</b>
+      <div class="ex">
+        - etcd manifest uses <code>--listen-client-urls=https://127.0.0.1:2380</code> (should be 2379).<br />
+        - API server can't talk to etcd: <code>connection refused 127.0.0.1:2379</code><br />
+        - Edit <code>/etc/kubernetes/manifests/etcd.yaml</code>, fix port to 2379.
+      </div>
+    </li>
+    <li>
+      <b>Expired Certificate</b>
+      <div class="ex">
+        - <code>kubectl</code> returns <code>certificate has expired or is not yet valid</code>.<br />
+        - Run <code>openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -dates</code>.<br />
+        - Replace with valid certificate if expired.
+      </div>
+    </li>
+    <li>
+      <b>Permissions Issue on Cert File</b>
+      <div class="ex">
+        - <code>permission denied: /etc/kubernetes/pki/apiserver.key</code>.<br />
+        - Run <code>chmod 600 /etc/kubernetes/pki/apiserver.key</code> or <code>chown root:root ...</code>.
+      </div>
+    </li>
+    <li>
+      <b>Correct Manifest Path for CA File</b>
+      <div class="ex">
+        - <code>--client-ca-file</code> incorrectly set to <code>/etc/kubernetes/pki/wrong-ca.crt</code>.<br />
+        - Fix to <code>/etc/kubernetes/pki/ca.crt</code> in manifest, save, and verify pod health.
+      </div>
+    </li>
+  </ol>
+
+  <h3>Summary Table</h3>
+  <table>
+    <tr>
+      <th>Symptom</th>
+      <th>Commands/Checks</th>
+      <th>Typical Fix</th>
+    </tr>
+    <tr>
+      <td>File not found, permission denied</td>
+      <td><code>ls</code>, <code>chmod</code>, <code>ls -l</code>, <code>chown</code></td>
+      <td>Correct path/permissions</td>
+    </tr>
+    <tr>
+      <td>Cert expired</td>
+      <td><code>openssl x509 -in ... -dates</code></td>
+      <td>Replace cert</td>
+    </tr>
+    <tr>
+      <td>Service not listening on expected port</td>
+      <td><code>netstat</code>, <code>ss</code>, manifest flags</td>
+      <td>Fix <code>--listen-client-urls</code>, etc.</td>
+    </tr>
+    <tr>
+      <td>Wrong value in manifest</td>
+      <td><code>cat</code>, edit YAML</td>
+      <td>Correct path/flag, save, watch recovery</td>
+    </tr>
+  </table>
+</section>
+
+<section>
+  <h2>Extra Troubleshooting Example Tasks</h2>
+  <ul>
+    <li>
+      <b>API not responsive:</b>
+      <br /><span class="ex">Check static pod manifest, container logs, and <b>port 6443</b> is open on control plane node.</span>
+    </li>
+    <li>
+      <b>Kubelet cannot pull container image:</b>
+      <br /><span class="ex">Check network, credentials for private images, and <code>imagePullSecrets</code> in the manifest.</span>
+    </li>
+    <li>
+      <b>Pod pending: No nodes available:</b>
+      <br /><span class="ex">Node taints, resource requests, or unschedulable status.</span>
+    </li>
+    <li>
+      <b>Scheduler stuck:</b>
+      <br /><span class="ex">Check <code>kube-scheduler</code> logs in <code>journalctl</code> and its static manifest.</span>
+    </li>
+    <li>
+      <b>View system services status:</b>
+      <pre>systemctl status kubelet
+systemctl status docker
+systemctl status containerd
+journalctl -xeu kubelet</pre>
+    </li>
+  </ul>
+</section>
+
+<section>
+  <h2>DNS Troubleshooting in Kubernetes</h2>
+
+  <ol>
+    <li>
+      <b>Verify CoreDNS is Running</b>
+      <pre>kubectl get pods -n kube-system -l k8s-app=kube-dns</pre>
+      <div class="ex">
+        Pods should be in <code>Running</code> state and <code>READY</code> should read <code>2/2</code>.
+      </div>
+    </li>
+    <li>
+      <b>Check CoreDNS Logs</b>
+      <pre>kubectl logs -n kube-system -l k8s-app=kube-dns --tail=100</pre>
+      <div class="ex">
+        Look for plugin errors, drop/loop messages, or forwarding failures in the logs.
+      </div>
+    </li>
+    <li>
+      <b>Test DNS from Within a Pod</b>
+      <pre>kubectl run dns-test --rm -it --image=nicolaka/netshoot -- bash</pre>
+      <pre>nslookup kubernetes.default
+dig nginx-svc.default.svc.cluster.local</pre>
+      <div class="ex">
+        Failure here indicates in-cluster DNS issues.
+      </div>
+    </li>
+    <li>
+      <b>Verify <code>resolv.conf</code> Configuration in Pod</b>
+      <pre>cat /etc/resolv.conf</pre>
+      <div class="ex">
+        Should list <code>nameserver</code> pointing to cluster DNS, e.g. <code>10.96.0.10</code>.<br />
+        Typical content:<br />
+        <pre>
+nameserver 10.96.0.10
+search default.svc.cluster.local svc.cluster.local cluster.local
+        </pre>
+      </div>
+    </li>
+    <li>
+      <b>Check <code>nsswitch.conf</code> Lookup Order</b>
+      <pre>cat /etc/nsswitch.conf | grep hosts</pre>
+      <div class="ex">
+        Should show <code>hosts: files dns</code>.
+      </div>
+    </li>
+    <li>
+      <b>Inspect CoreDNS ConfigMap (<code>Corefile</code>)</b>
+      <pre>kubectl get configmap coredns -n kube-system -o yaml</pre>
+      <div class="ex">
+        Ensure <code>kubernetes</code> plugin and domain are correctly set. Example:<br />
+        <pre>
+kubernetes cluster.local in-addr.arpa ip6.arpa {
+  pods insecure
+  fallthrough in-addr.arpa ip6.arpa
+  ttl 30
+}
+        </pre>
+      </div>
+    </li>
+    <li>
+      <b>Check for Network Policies or Firewall Rules</b>
+      <div class="ex">
+        Ensure no <code>NetworkPolicies</code> or firewalls block UDP/TCP port 53 between Pods and CoreDNS.<br />
+        <pre>kubectl get networkpolicies -A</pre>
+      </div>
+    </li>
+    <li>
+      <b>Validate kubelet DNS Options</b>
+      <div class="ex">
+        If using custom clusters, verify the <code>--cluster-dns</code> argument of kubelet points to your DNS service IP.<br />
+        <pre>ps -ef | grep kubelet</pre>
+      </div>
+    </li>
+    <li>
+      <b>Look for Loop or Forwarding Errors</b>
+      <div class="ex">
+        If external DNS is failing, ensure the <code>forward</code> plugin in the <code>Corefile</code> is set:<br />
+        <pre>forward . /etc/resolv.conf</pre>
+        Ensure <code>/etc/resolv.conf</code> in CoreDNS pod has reachable nameservers.
+      </div>
+    </li>
+  </ol>
+
+  <div class="tip">
+    <b>DNS Issue Quick Checklist:</b>
+    <ul>
+      <li>Pods can’t resolve service names: check CoreDNS status/network path.</li>
+      <li>Internal names fail: check the <code>kubernetes</code> plugin block.</li>
+      <li>External names fail: check forwarding and upstream DNS in CoreDNS.</li>
+      <li>Validate pod-level <code>/etc/resolv.conf</code> (not just node).</li>
+    </ul>
+  </div>
+</section>
+
+<section>
+  <div class="tip">
+    <b>Pro Tips:</b>
+    <ul>
+      <li>Always check <code>kubectl logs</code> and <code>journalctl</code> for static pod and node-level issues.</li>
+      <li><b>Always check</b> <code>/etc/kubernetes/manifests/</code> for control plane pod definition problems.</li>
+      <li>Events (<code>kubectl get events --sort-by=.lastTimestamp</code>) are extremely useful for recent changes and failures.</li>
+      <li>Keep an eye on node status with <code>kubectl get nodes</code> and <code>kubectl describe node</code>.</li>
+      <li>For certificates and encryption keys, always verify path, ownership, and validity.</li>
+    </ul>
+  </div>

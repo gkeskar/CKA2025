@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>CKA HPA autoscaling/v2: Advanced Practice Task</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 900px; margin: 28px auto; color: #2c3e50; }
+    h1, h2, h3 { color: #235072; }
+    pre { background: #f7f9fa; border-left: 4px solid #3797ce; padding: 12px 14px; margin: 12px 0; }
+    ul { margin-left: 1.5em; }
+    .tip { background: #e7f3ff; border-left: 5px solid #2299e9; margin: 20px 0; padding: 12px;}
+    section { margin-bottom: 38px; }
+    code { background: #eef4fa; }
+  </style>
+</head>
+<body>
+
+<h1>CKA HPA Autoscaling/v2: Advanced Practice Task</h1>
+
+<section>
+  <div class="tip">
+    <b>CKA Exam Tip:</b>
+    For advanced practice (and real-world usage), use <b>autoscaling/v2</b> manifests.<br>
+    Reference the latest docs: 
+    <a href="https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/" target="_blank">Kubernetes HPA Docs</a>
+  </div>
+</section>
+
+<section>
+  <h2>Task: Advanced HPA with CPU & Memory & Stabilization</h2>
+  <ol>
+    <li>
+      <b>Create a namespace and deployment:</b> <code>apps-hpa</code>, deployment <code>nginx-hpa</code> with proper resource requests and limits.
+      <pre>
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: apps-hpa
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-hpa
+  namespace: apps-hpa
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: nginx-hpa
+  template:
+    metadata:
+      labels:
+        app: nginx-hpa
+    spec:
+      containers:
+        - name: nginx
+          image: nginx
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
+          ports:
+            - containerPort: 80
+      </pre>
+    </li>
+    <li>
+      <div class="section">
+  <span class="task-title">Task: Install Metrics Server (Required for HPA)</span>
+  <ul>
+    <li>
+      <b>Goal:</b> Install the Metrics Server for your cluster using Helm, in the <code>kube-system</code> namespace, with insecure TLS (for typical CKA/kind/lab clusters).
+    </li>
+    <li>
+      <b>Step 1: Add the metrics-server Helm repo</b>
+      <pre>
+helm repo add metrics-server https://kubernetes-sigs.github.io/metrics-server/
+helm repo update
+      </pre>
+    </li>
+    <li>
+      <b>Step 2: Install Metrics Server with insecure TLS</b>
+      <ul>
+        <li>
+          Run the following command to install, passing <code>--set args="{--kubelet-insecure-tls}"</code> (required for most labs and local clusters):
+          <pre>
+helm install metrics-server metrics-server/metrics-server \
+  --namespace kube-system \
+  --create-namespace \
+  --set args="{--kubelet-insecure-tls}"
+          </pre>
+        </li>
+      </ul>
+    </li>
+    <li>
+      <b>Step 3: Verify Metrics Server deployment &amp; metrics API</b>
+      <ul>
+        <li>
+<pre>
+kubectl get deployment metrics-server -n kube-system
+kubectl top nodes
+kubectl top pods
+</pre>
+        </li>
+        <li>
+          <b>If you see output for nodes/pods with CPU and memory info, the installation succeeded!</b>
+        </li>
+      </ul>
+    </li>
+    <li>
+      <b>Tip:</b> Wait 30-60 seconds after install for the metrics API to populate data.
+    </li>
+  </ul>
+  <div class="tip">
+    <b>Why is this required?</b> HPA (Horizontal Pod Autoscaler) depends on the Metrics API to fetch resource usage. Without Metrics Server, HPA cannot scale based on CPU/memory.
+  </div>
+</div>
+      <b>Create an HPA with CPU and memory scaling plus stabilization window:</b>
+      <ul>
+        <li>minReplicas: <code>2</code></li>
+        <li>maxReplicas: <code>7</code></li>
+        <li>CPU & Memory: <code>70%</code> utilization</li>
+        <li>stabilizationWindowSeconds: <code>scaleUp: 180</code>, <code>scaleDown: 60</code></li>
+      </ul>
+      <pre>
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: nginx-hpa-adv
+  namespace: apps-hpa
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: nginx-hpa
+  minReplicas: 2
+  maxReplicas: 7
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 70
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 180
+    scaleDown:
+      stabilizationWindowSeconds: 60
+      </pre>
+    </li>
+    <li>
+      <b>Verify HPA and test autoscaling:</b>
+      <pre>
+kubectl apply -f nginx-hpa-deployment.yaml
+kubectl apply -f nginx-hpa-adv.yaml
+kubectl get hpa -n apps-hpa
+kubectl describe hpa nginx-hpa-adv -n apps-hpa
+kubectl get pods -n apps-hpa
+      </pre>
+      <div class="tip">
+        <b>Bonus:</b> Simulate CPU or memory load (with <code>kubectl exec</code>, a stress tool, or <code>yes &gt; /dev/null</code>) to see autoscaling in action.
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section>
+  <h2>Practice Task: HPA Using Custom Metric</h2>
+  <ul>
+    <li>
+      <b>Task:</b>
+      <ul>
+        <li>Create a Horizontal Pod Autoscaler named <code>api-hpa</code> for the deployment <code>api-deployment</code> in the <code>api</code> namespace.</li>
+        <li>The HPA should scale based on the custom metric <code>requests_per_second</code>, targeting an average of <b>1000</b> requests per second across all pods.</li>
+        <li>Set <b>minReplicas</b> to 1 and <b>maxReplicas</b> to 20.</li>
+        <li><b>Note:</b> Ignore errors if the custom metric is not present in metrics-server during practice exams.</li>
+      </ul>
+    </li>
+    <li>
+      <b>Solution location:</b>
+      <div class="ex">Edit the file <code>/root/api-hpa.yaml</code> and update it with the correct HPA manifest as shown below.</div>
+    </li>
+    <li>
+      <b>Reference YAML Example:</b>
+      <pre>
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api-hpa
+  namespace: api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: api-deployment
+  minReplicas: 1
+  maxReplicas: 20
+  metrics:
+    - type: Pods
+      pods:
+        metric:
+          name: requests_per_second
+        target:
+          type: AverageValue
+          averageValue: "1000"
+      </pre>
+    </li>
+    <li>
+      <b>Apply the solution:</b>
+      <pre>kubectl apply -f /root/api-hpa.yaml</pre>
+    </li>
+    <li>
+      <b>Verify HPA Resource:</b>
+      <pre>kubectl get hpa api-hpa -n api
+kubectl describe hpa api-hpa -n api</pre>
+    </li>
+  </ul>
+  <div class="tip">
+    <b>Tip:</b> For official reference on HPA with custom metrics, see the Kubernetes doc: 
+    <a href="https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/#support-for-metrics-apis" target="_blank">HPA and Custom Metrics</a>
+  </div>
+</section>
+
+<section>
+  <h2>Reminders</h2>
+  <ul>
+    <li>Metrics server must be running and healthy for HPA to function.</li>
+    <li>Pods must have resource <code>requests</code> for CPU/memory for metrics-based scaling.</li>
+    <li>Always verify manifest version matches your cluster's supported API versions.</li>
+    <li><b>See more YAML examples on the <a href="https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/" target="_blank">official K8s documentation</a></b> as version and field structure may change.</li>
+  </

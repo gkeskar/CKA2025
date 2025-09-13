@@ -1,0 +1,163 @@
+<section style="margin:38px 0 28px 0; padding:28px; background:#f8fbfa; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color:#2066af; font-size:1.20em; margin-bottom:18px;">Practice Task: Expose a Service via Ingress</h2>
+  <ol style="font-size:1.09em; line-height:1.8;">
+    <li>
+      <strong>Namespace Preparation:</strong><br>
+      Ensure the namespace <code>sound-repeater</code> exists.
+    </li>
+    <li>
+      <strong>Deployment:</strong><br>
+      There is a deployment named <code>sound-repeater-deployment</code> (assume it's already present).
+    </li>
+    <li>
+      <strong>Service Exposure:</strong><br>
+      Expose deployment as a service named <b>echoserver-server</b> on TCP port 8080.
+    </li>
+    <li>
+      <strong>Ingress:</strong><br>
+      Expose the service using the NGINX Ingress controller such that<br>
+      <code>http://example.org/echo</code> routes to <code>echoserver-server:8080</code>.<br>
+      <br>(Second question version: do the same, but for host <code>http://www.example.org/echo</code> over port 80.)
+    </li>
+    <li>
+      <strong>Test:</strong><br>
+      Use curl to test the route:<br>
+      <code>curl -o /dev/null -s -w "{%httpcode}\n" http://example.org/echo</code>
+    </li>
+  </ol>
+  <hr style="margin:22px 0 15px 0;">
+  <details>
+    <summary style="font-size:1.07em;cursor:pointer;color:#2066af;"><strong>Show Solution (Imperative Commands)</strong></summary>
+    <div style="margin-top:15px;">
+      <ol style="line-height:1.7;">
+        <li>
+          <b>Create the namespace (if it does not exist):</b>
+          <pre style="background:#f4f7fa; padding:11px; border-radius:6px;">
+kubectl create namespace sound-repeater
+          </pre>
+        </li>
+        <li>
+          <b>Expose the deployment as a ClusterIP service on port 8080:</b>
+          <pre style="background:#f4f7fa; padding:11px; border-radius:6px;">
+kubectl expose deployment sound-repeater-deployment \
+  --namespace sound-repeater \
+  --name=echoserver-server \
+  --port=8080 --target-port=8080
+          </pre>
+        </li>
+        <li>
+          <b>Create an NGINX Ingress for <code>example.org/echo</code>:</b>
+          <pre style="background:#f4f7fa; padding:11px; border-radius:6px;">
+kubectl create ingress echo-ingress \
+  --namespace sound-repeater \
+  --rule="example.org/echo=echoserver-server:8080"
+          </pre>
+          <i style="font-size:90%;color:#888;">If you want to use <b>www.example.org</b> as host:</i>
+          <pre style="background:#f4f7fa; padding:9px; border-radius:6px;">
+kubectl create ingress echo-ingress \
+  --namespace sound-repeater \
+  --rule="www.example.org/echo=echoserver-server:8080"
+          </pre>
+          <div style="font-size:0.99em;color:#555;margin-top:6px;">
+            <b>Note:</b> If <code>kubectl create ingress</code> is unavailable or you need to fine-tune rules (like pathType), edit the generated Ingress with:<br>
+            <code>kubectl -n sound-repeater edit ingress echo-ingress</code>
+          </div>
+        </li>
+        <li>
+          <b>Wait for Ingress Controller Ready:</b>
+          <pre style="background:#f4f7fa; padding:9px; border-radius:6px;">
+kubectl get pods -A | grep ingress
+kubectl get ingress -n sound-repeater
+          </pre>
+        </li>
+        <li>
+          <b>Test routing using curl:</b>
+          <pre style="background:#f4f7fa; padding:11px; border-radius:6px;">
+curl -o /dev/null -s -w "%{http_code}\n" http://example.org/echo
+          </pre>
+          <span style="font-size:.97em; color:#666;">(You may need to add <code>example.org</code> to <code>/etc/hosts</code> for local testing.)</span>
+        </li>
+      </ol>
+      <div style="background:#fffbdd; padding:12px 14px; border-radius:6px; margin-top:16px; font-size:1em; color:#655400;">
+        <strong>Exam & Practical Tips:</strong><br>
+        <ul>
+          <li>You must have the NGINX Ingress controller running in your cluster before the Ingress will route traffic.</li>
+          <li>
+            <code>kubectl create ingress</code> (imperative) is supported since Kubernetes 1.19 and later;
+            for advanced fields or very specific matches, use <code>kubectl edit ingress &lt;name&gt;</code>.
+          </li>
+          <li>Always double-check namespace!</li>
+        </ul>
+      </div>
+    </div>
+  </details>
+</section>
+
+<section style="margin:38px 0 28px 0; padding:28px; background:#f8fbfa; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color:#2066af; font-size:1.20em; margin-bottom:18px;">Practice Task: NetworkPolicy Troubleshooting for Service Access</h2>
+  <div style="background:#fff3cd; padding:14px; border-radius:8px; border-left:4px solid #ffc107; margin-bottom:20px;">
+    <strong>Scenario:</strong> We have deployed a new pod called <code>np-test-1</code> and a service called <code>np-test-service</code>. 
+    Incoming connections to this service are not working. Troubleshoot and fix it.
+  </div>
+  <ol style="font-size:1.09em; line-height:1.8;">
+    <li>
+      <strong>Problem:</strong><br>
+      Incoming connections to <code>np-test-service</code> are not working.
+    </li>
+    <li>
+      <strong>Task:</strong><br>
+      Create a NetworkPolicy by the name <code>ingress-to-nptest</code> that allows incoming connections to the service over port 80.
+    </li>
+    <li>
+      <strong>Important:</strong><br>
+      Don't delete any current objects deployed.
+    </li>
+  </ol>
+  <hr style="margin:22px 0 15px 0;">
+  <details>
+    <summary style="font-size:1.07em;cursor:pointer;color:#2066af;"><strong>Show Solution</strong></summary>
+    <div style="margin-top:15px;">
+      <div style="margin-bottom:15px;">
+        <b>Create NetworkPolicy to allow ingress traffic to the pod on port 80:</b>
+        <pre style="background:#f4f7fa; padding:11px; border-radius:6px;">
+kubectl apply -f - &lt;&lt;EOF
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ingress-to-nptest
+  namespace: default
+spec:
+  podSelector:
+    matchLabels:
+      run: np-test-1
+  policyTypes:
+  - Ingress
+  ingress:
+  - ports:
+    - protocol: TCP
+      port: 80
+EOF
+        </pre>
+      </div>
+      <div style="background:#e8f5e8; padding:12px 14px; border-radius:6px; margin-top:16px; font-size:1em; color:#2d5016;">
+        <strong>Explanation:</strong><br>
+        <ul style="margin-top:8px;">
+          <li><strong>podSelector:</strong> Targets pods with label <code>run: np-test-1</code></li>
+          <li><strong>policyTypes:</strong> Specifies this policy controls <code>Ingress</code> traffic</li>
+          <li><strong>ingress rules:</strong> Allows incoming traffic on TCP port 80 from any source</li>
+          <li><strong>No egress rules:</strong> Egress traffic remains unaffected by this policy</li>
+        </ul>
+      </div>
+      <div style="background:#fffbdd; padding:12px 14px; border-radius:6px; margin-top:16px; font-size:1em; color:#655400;">
+        <strong>NetworkPolicy Troubleshooting Tips:</strong><br>
+        <ul>
+          <li>Check if a CNI plugin with NetworkPolicy support is installed (e.g., Calico, Weave)</li>
+          <li>Verify pod labels with: <code>kubectl get pods --show-labels</code></li>
+          <li>Test connectivity before and after applying the policy</li>
+          <li>Remember: NetworkPolicies are deny-by-default when any policy targets a pod</li>
+          <li>Use <code>kubectl describe networkpolicy &lt;name&gt;</code> to verify policy details</li>
+        </ul>
+      </div>
+    </div>
+  </details>
+</section>

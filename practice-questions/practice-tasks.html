@@ -1,0 +1,429 @@
+<section style="margin:38px 0 28px 0; padding:28px; background:#f8fbfa; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color:#2066af; font-size:1.20em; margin-bottom:18px;">Practice Task: Pod Writes Message and Deletes Itself (Imperative Command)</h2>
+  <ol style="font-size:1.09em; line-height:1.8;">
+    <li>
+      <strong>Create a pod named <code>output-pod</code> which:</strong>
+      <ul>
+        <li>Writes <code>Congratulations you have passed CKA exam</code> into <code>output-pod.txt</code>.</li>
+        <li>Is automatically deleted after the message is written and the container exits.</li>
+      </ul>
+    </li>
+  </ol>
+  <hr style="margin:22px 0 15px 0;">
+  <details>
+    <summary style="font-size:1.07em;cursor:pointer;color:#2066af;"><strong>Show Solution</strong></summary>
+    <div style="margin-top:15px;">
+      <ol style="line-height:1.7;">
+        <li>
+          <b>Run the pod imperatively and ensure it is deleted automatically after completion:</b>
+          <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">
+kubectl run output-pod --image=busybox --restart=Never --command \
+  -- /bin/sh -c 'echo "Congratulations you have passed CKA exam" > output-pod.txt'
+          </pre>
+          <span style="font-size:.97em; color:#666;">This creates the pod, which will exit (Completed) after writing the file.</span>
+        </li>
+        <li>
+          <b>To clean up automatically (one-liner):</b><br>
+          <span>You can add <code>--rm</code> to the command, which works as a direct analog if you are using compatible Kubernetes plugin versions (some kubeadm or client installs, not always available):</span>
+          <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">kubectl run output-pod --rm --image=busybox --restart=Never --command \
+  -- /bin/sh -c 'echo "Congratulations you have passed CKA exam" > output-pod.txt'</pre>
+          <span style="font-size:.97em; color:#666;">If <code>--rm</code> is not available, manually delete after it completes:</span>
+          <pre style="background:#f4f7fa; padding:10px; border-radius:6px;">kubectl delete pod output-pod</pre>
+        </li>
+        <li>
+          <b>Check that the pod completed (optional):</b>
+          <pre style="background:#f4f7fa; padding:10px; border-radius:6px;">kubectl get pods | grep output-pod</pre>
+          <span>Should show <code>Completed</code> or be absent (if already deleted).</span>
+        </li>
+      </ol>
+      <div style="background:#fffbdd; padding:12px 14px; border-radius:6px; margin-top:16px; font-size:1em; color:#655400;">
+        <strong>Exam Tip:</strong><br>
+        In real clusters, a short-running pod with <code>restartPolicy: Never</code> is regularly cleaned up manually, unless the cluster has a job or TTL controller.
+      </div>
+    </div>
+  </details>
+</section>
+
+<section style="margin:38px 0 28px 0; padding:28px; background:#f8fbfa; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color:#2066af; font-size:1.18em; margin-bottom:18px;">Practice Task: Create a StatefulSet for NGINX with Per-Pod Storage and Headless Service</h2>
+  <ol style="font-size:1.09em; line-height:1.8;">
+    <li>
+      Create a StatefulSet called <code>nginx-sts</code> with 2 replicas, each running the <code>nginx</code> image.
+    </li>
+    <li>
+      Ensure each replica gets its own PersistentVolumeClaim named <code>www</code> of size 2Gi.
+    </li>
+    <li>
+      Expose the StatefulSet using a headless Service named <code>nginx</code> on port 80.
+    </li>
+  </ol>
+  <hr style="margin:22px 0 15px 0;">
+  <details>
+    <summary style="font-size:1.07em;cursor:pointer;color:#2066af;"><strong>Show Solution</strong></summary>
+    <div style="margin-top:15px;">
+      <b>1. Headless Service YAML:</b>
+      <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">
+apiVersion: v1
+kind: Service
+metadata:
+  name: nginx
+spec:
+  clusterIP: None
+  selector:
+    app: nginx
+  ports:
+    - port: 80
+      name: http
+      targetPort: 80
+      protocol: TCP
+      </pre>
+      <b>2. StatefulSet YAML:</b>
+      <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: nginx-sts
+spec:
+  serviceName: "nginx"
+  replicas: 2
+  selector:
+    matchLabels:
+      app: nginx
+  template:
+    metadata:
+      labels:
+        app: nginx
+    spec:
+      containers:
+      - name: nginx
+        image: nginx
+        ports:
+        - containerPort: 80
+        volumeMounts:
+        - name: www
+          mountPath: /usr/share/nginx/html
+  volumeClaimTemplates:
+  - metadata:
+      name: www
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 2Gi
+      </pre>
+      <b>3. Apply the manifests:</b>
+      <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">
+kubectl apply -f nginx-headless-svc.yaml
+kubectl apply -f nginx-sts.yaml
+      </pre>
+      <ul style="font-size:.98em;margin-left:0;margin-top:13px;color:#3a5369;">
+        <li>Each pod will be accessible at DNS names like <code>nginx-0.nginx.default.svc.cluster.local</code> and <code>nginx-1.nginx.default.svc.cluster.local</code>.</li>
+        <li>Each pod’s HTML content is stored on its own 2Gi PersistentVolume.</li>
+      </ul>
+    </div>
+  </details>
+</section>
+
+<section style="margin:38px 0 28px 0; padding:28px; background:#f8fbfa; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color:#2066af; font-size:1.18em; margin-bottom:18px;">Practice Task: Namespaced Resource Listing and Role Counting</h2>
+  <ol style="font-size:1.09em; line-height:1.8;">
+    <li>
+      Write the names of all <strong>namespaced</strong> Kubernetes resources (like Pod, Secret, ConfigMap…) into <code>/opt/course/16/resources.txt</code>.
+    </li>
+    <li>
+      Find the <code>project-*</code> Namespace with the highest number of <strong>Roles</strong> defined in it, and write its name and amount of Roles into <code>/opt/course/16/crowded-namespace.txt</code>.
+    </li>
+  </ol>
+  <hr style="margin:22px 0 15px 0;">
+  <details>
+    <summary style="font-size:1.07em;cursor:pointer;color:#2066af;"><strong>Show Solution</strong></summary>
+    <div style="margin-top:15px;">
+      <ol style="line-height:1.7;">
+        <li>
+          <b>List all namespaced resources and save them:</b>
+          <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">
+kubectl api-resources --namespaced -o name &gt; /opt/course/16/resources.txt
+          </pre>
+          <span style="font-size:.97em; color:#666;">This will write one resource name per line to the file.</span>
+        </li>
+        <li>
+          <b>Find the project-* Namespace with the most Roles:</b>
+          <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">
+kubectl get ns -o name | grep project- | cut -d/ -f2 | while read ns; do
+  count=$(kubectl get roles -n "$ns" --no-headers 2>/dev/null | wc -l)
+  echo "$ns $count"
+done | sort -k2 -nr | head -n1 | awk '{print $1, $2}' &gt; /opt/course/16/crowded-namespace.txt
+          </pre>
+          <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">
+kubectl get roles --all-namespaces | grep project- | awk '{print $1}' | sort | uniq -c | sort -nr
+          </pre>
+          <span style="font-size:.97em; color:#666;">This script prints the namespace with the most Roles and the count to the output file, space-separated.</span>
+        </li>
+      </ol>
+      <div style="background:#fffbdd; padding:12px 14px; border-radius:6px; margin-top:16px; font-size:1em; color:#655400;">
+        <strong>Tip:</strong><br>
+        <ul style="margin-left:1em;">
+          <li>
+            <code>kubectl api-resources --help</code> shows more options.
+          </li>
+          <li>
+            The <code>roles</code> resource is always namespaced. This loop works for any number of <code>project-*</code> namespaces.
+          </li>
+        </ul>
+      </div>
+    </div>
+  </details>
+</section>
+
+<section style="margin:38px 0 28px 0; padding:28px; background:#f8fbfa; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color:#2066af; font-size:1.18em; margin-bottom:18px;">Practice Task: Pod Container Investigation with crictl</h2>
+  <ol style="font-size:1.09em; line-height:1.8;">
+    <li>
+      In Namespace <code>project-tiger</code> create a Pod named <code>tigers-reunite</code> using image <code>httpd:2.4.41-alpine</code> with labels <code>pod=container</code> and <code>container=pod</code>.
+    </li>
+    <li>
+      Find out on which node the Pod is scheduled. SSH into that node.
+    </li>
+    <li>
+      Using <code>crictl</code>, find the <strong>containerd</strong> container belonging to the Pod.
+    </li>
+    <li>
+      Write the ID of the container and the <code>info.runtimeType</code> into <code>/opt/course/17/pod-container.txt</code> (space-separated, container ID first).
+    </li>
+    <li>
+      Write the logs of the container into <code>/opt/course/17/pod-container.log</code>.
+    </li>
+  </ol>
+  <hr style="margin:22px 0 15px 0;">
+  <details>
+    <summary style="font-size:1.07em;cursor:pointer;color:#2066af;"><strong>Show Solution</strong></summary>
+    <div style="margin-top:15px;">
+      <ol style="line-height:1.7;">
+        <li>
+          <b>Create the Pod with labels (imperative):</b>
+          <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">
+kubectl run tigers-reunite -n project-tiger \
+  --image=httpd:2.4.41-alpine \
+  --labels="pod=container,container=pod"
+          </pre>
+        </li>
+        <li>
+          <b>Find the node running the Pod:</b>
+          <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">
+kubectl get pod tigers-reunite -n project-tiger -o wide
+          </pre>
+          <span style="font-size:.97em; color:#666;">Note the <code>NODE</code> column. SSH into that node.</span>
+        </li>
+        <li>
+          <b>Find the container ID for the Pod:</b>
+          <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">
+crictl ps -a | grep tigers-reunite
+          </pre>
+          <span style="font-size:.97em; color:#666;">The first column is the <code>CONTAINER ID</code>.</span>
+        </li>
+        <li>
+          <b>Record container ID and runtime type:</b>
+          <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">
+crictl inspect [CONTAINER_ID] | grep runtimeType
+          </pre>
+          <span>Write a space-separated line: <code>[CONTAINER_ID] [runtimeType value]</code> into <code>/opt/course/17/pod-container.txt</code>:</span>
+          <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">
+echo "[CONTAINER_ID] [runtimeType]" &gt; /opt/course/17/pod-container.txt
+          </pre>
+        </li>
+        <li>
+          <b>Write logs to file:</b>
+          <pre style="background:#f4f7fa; padding:12px; border-radius:6px;">
+crictl logs [CONTAINER_ID] &gt; /opt/course/17/pod-container.log
+          </pre>
+        </li>
+      </ol>
+      <div style="background:#fffbdd; padding:12px 14px; border-radius:6px; margin-top:16px; font-size:1em; color:#655400;">
+        <strong>Tip:</strong><br>
+        <ul style="margin-left:1em;">
+          <li>
+            Use <code>kubectl describe pod tigers-reunite -n project-tiger</code> if needed to get further details for troubleshooting.
+          </li>
+          <li>
+            <code>crictl inspect [CONTAINER_ID]</code> gives a JSON output; filter for <code>info.runtimeType</code> as shown.
+          </li>
+        </ul>
+      </div>
+    </div>
+  </details>
+</section>
+
+<section style="margin:38px 0 28px 0; padding:28px; background:#f8fbfa; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color:#2066af; font-size:1.18em; margin-bottom:18px;">Practice Task: Secrets as Files and Environment Variables</h2>
+  <ol style="font-size:1.09em; line-height:1.8;">
+    <li>
+      In a new Namespace <code>secret</code>, create a Pod named <code>secret-pod</code> using image <code>busybox:1.31.1</code>, which should keep running for a while.
+    </li>
+    <li>
+      There is an existing Secret manifest at <code>/opt/course/19/secret1.yaml</code>. Create that Secret in the Namespace <code>secret</code> and mount it read-only into the Pod at <code>/tmp/secret1</code>.
+    </li>
+    <li>
+      Create a new Secret called <code>secret2</code> in the Namespace <code>secret</code> with <code>user=user1</code> and <code>pass=1234</code>. Expose these entries inside the Pod as environment variables <code>APP_USER</code> and <code>APP_PASS</code>.
+    </li>
+    <li>
+      Confirm both Secrets are available as required in the container.
+    </li>
+  </ol>
+  <hr style="margin:22px 0 15px 0;">
+  <details>
+    <summary style="font-size:1.07em;cursor:pointer;color:#2066af;"><strong>Show Solution</strong></summary>
+    <div style="margin-top:15px;">
+      <ol style="line-height:1.7;">
+        <li>
+          <b>Create the Namespace and Secret from YAML:</b>
+          <pre>
+kubectl create ns secret
+cp /opt/course/19/secret1.yaml 19_secret1.yaml
+# Edit the namespace field in 19_secret1.yaml:
+# ... 
+# metadata:
+#   name: secret1
+#   namespace: secret
+kubectl -f 19_secret1.yaml create
+          </pre>
+        </li>
+        <li>
+          <b>Create the second Secret:</b>
+          <pre>
+kubectl -n secret create secret generic secret2 --from-literal=user=user1 --from-literal=pass=1234
+          </pre>
+        </li>
+        <li>
+          <b>Generate Pod manifest imperatively and edit for Secret volume/envs:</b>
+          <pre>
+kubectl -n secret run secret-pod --image=busybox:1.31.1 --command -- sh -c "sleep 5d" --dry-run=client -o yaml > 19.yaml
+# Edit 19.yaml as follows:
+
+apiVersion: v1
+kind: Pod
+metadata:
+  name: secret-pod
+  namespace: secret
+spec:
+  containers:
+  - name: secret-pod
+    image: busybox:1.31.1
+    args: ["sh", "-c", "sleep 1d"]
+    env:
+    - name: APP_USER
+      valueFrom:
+        secretKeyRef:
+          name: secret2
+          key: user
+    - name: APP_PASS
+      valueFrom:
+        secretKeyRef:
+          name: secret2
+          key: pass
+    volumeMounts:
+    - name: secret1
+      mountPath: /tmp/secret1
+      readOnly: true
+  volumes:
+  - name: secret1
+    secret:
+      secretName: secret1
+          </pre>
+        </li>
+        <li>
+          <b>Create the Pod:</b>
+          <pre>
+kubectl -f 19.yaml create
+          </pre>
+        </li>
+        <li>
+          <b>Verify the environment variables and mounted secret:</b>
+          <pre>
+kubectl -n secret exec secret-pod -- env | grep APP
+kubectl -n secret exec secret-pod -- ls /tmp/secret1
+kubectl -n secret exec secret-pod -- cat /tmp/secret1/halt
+          </pre>
+        </li>
+      </ol>
+      <div style="background:#fffbdd; padding:12px 14px; border-radius:6px; margin-top:16px; font-size:1em; color:#655400;">
+        <strong>Tip:</strong><br>
+        <ul style="margin-left:1em;">
+        <li>If <code>readOnly: true</code> is omitted for a Secret volume, it defaults to read-only in modern Kubernetes.</li>
+        <li><code>kubectl describe pod secret-pod -n secret</code> is helpful for debugging mounts and environment variables.</li>
+        </ul>
+      </div>
+    </div>
+  </details>
+</section>
+
+<section style="margin:38px 0 28px 0; padding:28px; background:#f8fbfa; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color:#2066af; font-size:1.18em; margin-bottom:18px;">Practice Task: DaemonSet on All Nodes (Including Control Plane)</h2>
+  <ol style="font-size:1.09em; line-height:1.8;">
+    <li>
+      In Namespace <code>project-tiger</code> create a DaemonSet named <code>ds-important</code> with image <code>httpd:2.4-alpine</code> and labels <code>id=ds-important</code> and <code>uuid=18426a0b-5f59-4e10-923f-c0e078e82462</code>.
+    </li>
+    <li>
+      The Pods should request <b>10m CPU</b> and <b>10Mi memory</b>.
+    </li>
+    <li>
+      The DaemonSet Pods must run on all nodes, <b>including control planes</b>.
+    </li>
+  </ol>
+  <hr style="margin:22px 0 15px 0;">
+  <details>
+    <summary style="font-size:1.07em;cursor:pointer;color:#2066af;"><strong>Show Solution</strong></summary>
+    <div style="margin-top:15px;">
+      <ol style="line-height:1.7;">
+        <li>
+          <b>Generate manifest and edit for DaemonSet:</b>
+          <pre>kubectl -n project-tiger create deployment --image=httpd:2.4-alpine ds-important --dry-run=client -o yaml > 11.yaml</pre>
+          <p>Then edit <b>11.yaml</b>:</p>
+          <pre>
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: ds-important
+  namespace: project-tiger
+  labels:
+    id: ds-important
+    uuid: 18426a0b-5f59-4e10-923f-c0e078e82462
+spec:
+  selector:
+    matchLabels:
+      id: ds-important
+      uuid: 18426a0b-5f59-4e10-923f-c0e078e82462
+  template:
+    metadata:
+      labels:
+        id: ds-important
+        uuid: 18426a0b-5f59-4e10-923f-c0e078e82462
+    spec:
+      containers:
+      - name: ds-important
+        image: httpd:2.4-alpine
+        resources:
+          requests:
+            cpu: 10m
+            memory: 10Mi
+      tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        effect: NoSchedule
+          </pre>
+        </li>
+        <li>
+          <b>Apply DaemonSet and confirm:</b>
+          <pre>
+kubectl apply -f 11.yaml
+kubectl -n project-tiger get ds
+kubectl -n project-tiger get pod -l id=ds-important -o wide
+          </pre>
+          <p>The DaemonSet should show one Pod per node, including controlplane nodes.</p>
+        </li>
+      </ol>
+      <div style="background:#fffbdd; padding:12px 14px; border-radius:6px; margin-top:16px; font-size:1em; color:#655400;">
+        <strong>Note:</strong>
+        DaemonSets do <b>not</b> use <code>replicas</code>; a Pod is created on each eligible node. The toleration for <code>node-role.kubernetes.io/control-plane:NoSchedule</code> is required for Pods to be scheduled on controlplane nodes in modern clusters.
+      </div>
+    </div>
+  </details>
+</section>

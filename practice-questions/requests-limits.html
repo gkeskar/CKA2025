@@ -1,0 +1,544 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>CKA: Fair Resource Allocation for WordPress Deployment</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 900px; margin: 30px auto; color: #2c3e50; }
+    h1, h2, h3 { color: #235072; }
+    pre { background: #f6f9fb; border-left: 4px solid #3797ce; padding: 12px 14px; margin: 15px 0; }
+    table { border-collapse: collapse; margin: 1em 0; width: 98%; }
+    th, td { border: 1px solid #bbc4cc; padding: 6px 10px; text-align: right; }
+    th { background: #e4f0f7; }
+    td:first-child, th:first-child { text-align: left; }
+    .tip { background: #e7f3ff; border-left: 5px solid #2299e9; margin: 20px 0; padding: 12px;}
+    ul { margin-left: 2em; }
+    code { background: #eef4fa; }
+  </style>
+</head>
+<body>
+
+<h1>CKA: Fair Resource Allocation for WordPress Deployment</h1>
+
+<section>
+  <h2>Task</h2>
+  <div>
+    Given:<br>
+    <b>Node allocatable:</b> <code>1 CPU</code> (1000m) and <code>1912960Ki</code> memory.<br>
+    <b>System pods:</b> <code>125m CPU</code> and <code>100Mi memory</code> requests.<br>
+    <b>Overhead:</b> Subtract 10% for node OS/kubelet.<br>
+    Deploy <b>wordpress</b> with an init container and main container, initially <b>0 replicas</b>.<br>
+    Afterwards, scale to <b>3 replicas</b>, with every init and main container getting equal and fair CPU/mem (calculated below), and <b>limits=double requests</b>.
+  </div>
+</section>
+
+<section>
+  <h2>Step-by-Step Resource Calculation (Linux Terminal)</h2>
+  <h3>1. Convert allocatable memory to MiB</h3>
+  <pre>
+# Memory allocatable from describe node (in Ki)
+ALLOC_KI=1912960
+echo $(( ALLOC_KI / 1024 ))        # 1868 Mi
+  </pre>
+
+  <h3>2. Subtract system pod requests</h3>
+  <pre>
+SYS_MEM=100     # Mi
+SYS_CPU=125     # m
+
+echo $(( 1868 - SYS_MEM ))         # 1768 Mi available for app pods
+
+echo $(( 1000 - SYS_CPU ))         # 875 millicores available for app pods
+  </pre>
+  <h3>3. Subtract 10% overhead</h3>
+  <pre>
+echo $(( 1768 * 9 / 10 ))          # 1591 Mi
+
+echo $(( 875 * 9 / 10 ))           # 787 m
+  </pre>
+  <h3>4. Divide evenly among 3 pods (round down)</h3>
+  <pre>
+echo $(( 1591 / 3 ))               # 530 Mi per pod
+
+echo $(( 787 / 3 ))                # 262 m per pod
+  </pre>
+  <table>
+    <tr>
+      <th>Step</th>
+      <th>Memory (Mi)</th>
+      <th>CPU (m)</th>
+    </tr>
+    <tr>
+      <td>Allocatable</td>
+      <td>1868</td>
+      <td>1000</td>
+    </tr>
+    <tr>
+      <td>After system pods</td>
+      <td>1768</td>
+      <td>875</td>
+    </tr>
+    <tr>
+      <td>After 10% overhead</td>
+      <td>1591</td>
+      <td>787</td>
+    </tr>
+    <tr>
+      <td>Per pod (3 pods, round down)</td>
+      <td>530</td>
+      <td>262</td>
+    </tr>
+  </table>
+</section>
+
+<section>
+  <h2>WordPress Deployment Manifest (Fair Allocation Example)</h2>
+  <pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wordpress
+  labels:
+    app: wordpress
+spec:
+  replicas: 0
+  selector:
+    matchLabels:
+      app: wordpress
+  template:
+    metadata:
+      labels:
+        app: wordpress
+    spec:
+      initContainers:
+        - name: init-myservice
+          image: busybox
+          command: ['sh', '-c', 'echo Initializing...; sleep 5']
+          resources:
+            requests:
+              cpu: 262m
+              memory: 530Mi
+            limits:
+              cpu: 524m
+              memory: 1060Mi
+      containers:
+        - name: wordpress
+          image: wordpress:latest
+          ports:
+            - containerPort: 80
+          resources:
+            requests:
+              cpu: 262m
+              memory: 530Mi
+            limits:
+              cpu: 524m
+              memory: 1060Mi
+  </pre>
+</section>
+
+<section>
+  <h2>17. Enforce Default Resource Requests & Limits (prod Admission Controls)</h2>
+  <b>Refined Practice Task Requirements:</b>
+  <ul>
+    <li>Create a namespace called <code>kube-prod</code>.</li>
+    <li>Within <code>kube-prod</code>, create a <b>LimitRange</b> named <code>container-limit-range</code> that enforces these <u>per-container</u> rules for every pod:</li>
+    <ul>
+      <li><b>Maximum allowed memory limit:</b> <code>500Mi</code>.
+        <ul><li>If you try to set a container <code>limits.memory</code> above 500Mi, pod creation is rejected.</li></ul>
+      </li>
+      <li><b>Default values if missing in pod/container spec:</b>
+        <ul>
+          <li><b>CPU request:</b> <code>100m</code></li>
+          <li><b>CPU limit:</b> <code>200m</code></li>
+          <li><b>Memory request:</b> <code>200Mi</code></li>
+          <li><b>Memory limit:</b> <code>300Mi</code></li>
+          <li>If you omit the <code>resources.requests</code> or <code>resources.limits</code> fields in a pod spec, these values will be assigned automatically per container by admission control.</li>
+        </ul>
+      </li>
+      <li>This policy applies to all containers in any pod or deployment in the <code>kube-prod</code> namespace, regardless of user.</li>
+      <li>Only per-container <b>memory</b> is strictly limited. You may set <code>cpu</code> to a higher value, but not <code>memory</code>.</li>
+    </ul>
+    <li>Test by attempting to deploy:
+      <ul>
+        <li>a. A pod with <b>no resources specified</b> (should work with defaults applied)</li>
+        <li>b. A pod with <b>limits.memory: 700Mi</b> (should be rejected)</li>
+        <li>c. A pod with <b>cpu or memory below defaults</b> (should get defaultRequest/default)</li>
+      </ul>
+    </li>
+    <li>Validate effective <b>requests/limits</b> for containers in running pods with <code>kubectl describe pod</code>.</li>
+    <li>View LimitRange policy with <code>kubectl describe limitrange -n kube-prod</code>.</li>
+  </ul>
+
+  <h3>Step 1: Create Namespace</h3>
+  <pre>
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kube-prod
+  </pre>
+
+  <h3>Step 2: Apply LimitRange</h3>
+  <pre>
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: container-limit-range
+  namespace: kube-prod
+spec:
+  limits:
+  - type: Container
+    max:
+      memory: 500Mi           # No one may set >500Mi per container
+    default:
+      memory: 300Mi           # Default limit per container
+      cpu: "200m"
+    defaultRequest:
+      memory: 200Mi           # Default request per container
+      cpu: "100m"
+  </pre>
+
+  <h3>Step 3: Try These Pods</h3>
+  <ul>
+    <li>
+      <b>a. No resources specified (should get defaults for request/limit):</b>
+      <pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-defaults
+  namespace: kube-prod
+spec:
+  containers:
+    - name: c
+      image: busybox
+      command: ["sleep", "60"]
+      # No resources block!
+      </pre>
+    </li>
+    <li>
+      <b>b. Over limit (should be rejected):</b>
+      <pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-overlimit
+  namespace: kube-prod
+spec:
+  containers:
+    - name: c
+      image: busybox
+      command: ["sleep", "60"]
+      resources:
+        limits:
+          memory: 700Mi
+      </pre>
+    </li>
+    <li>
+      <b>c. Custom cpu but no memory:</b>
+      <pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-cpu-only
+  namespace: kube-prod
+spec:
+  containers:
+    - name: c
+      image: busybox
+      command: ["sleep", "60"]
+      resources:
+        requests:
+          cpu: 500m
+      # Will get defaults for memory!
+      </pre>
+    </li>
+  </ul>
+  <p>
+    Use <b>kubectl describe pod</b> after applying to see defaults and enforcement in practice.
+  </p>
+</section>
+<section>
+  <h2>18. LimitRange vs ResourceQuota: When to Use Each?</h2>
+  <h3>LimitRange</h3>
+  <ul>
+    <li><b>Purpose:</b> Sets <b>default</b> and <b>maximum/minimum</b> resource requests and limits <u>per container</u> in a namespace.</li>
+    <li><b>Use when:</b>
+      <ul>
+        <li>You want all pods/containers to have a <b>default</b> request/limit if not specified by the user.</li>
+        <li>You want to <b>forbid</b> any user from requesting more than (or less than) certain CPU/memory per-container.</li>
+        <li>Typical for admission controls in <b>production</b> namespaces—prevent resource hogs or undersized containers.</li>
+      </ul>
+    </li>
+    <li><b>Example:</b><br>
+      No container in this namespace can request more than 500Mi, and any pod without resources defaults to 200Mi/300Mi, 100m/200m.</li>
+  </ul>
+  <pre>
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: example-limit
+  namespace: prod
+spec:
+  limits:
+  - type: Container
+    max:
+      memory: 500Mi
+    default:
+      memory: 300Mi
+      cpu: "200m"
+    defaultRequest:
+      memory: 200Mi
+      cpu: "100m"
+  </pre>
+
+  <h3>ResourceQuota</h3>
+  <ul>
+    <li><b>Purpose:</b> Restricts <b>total resource usage for the entire namespace</b>—the sum for all pods/objects/users.</li>
+    <li><b>Use when:</b>
+      <ul>
+        <li>You want to control the <b>aggregate cluster resources</b> consumed by a namespace.</li>
+        <li>Team, tenant, or project namespaces shouldn’t exceed a certain share of CPU, memory, pods, PVCs, etc.</li>
+        <li>Helps prevent "noisy neighbor" problems and sets hard pool limits for teams.</li>
+      </ul>
+    </li>
+    <li><b>Example:</b><br>
+      This namespace cannot create pods that together use more than 2Gi memory and 2 CPU, or more than 20 pods:
+    </li>
+  </ul>
+  <pre>
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: example-quota
+  namespace: prod
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: 2Gi
+    limits.cpu: "3"
+    limits.memory: 3Gi
+    pods: 20
+  </pre>
+
+  <h3>Summary Table</h3>
+  <table>
+    <tr>
+      <th>Feature</th>
+      <th>LimitRange</th>
+      <th>ResourceQuota</th>
+    </tr>
+    <tr>
+      <td>Scope</td>
+      <td>Per-container (per-pod)</td>
+      <td>Entire namespace</td>
+    </tr>
+    <tr>
+      <td>Enforces max/min per resource?</td>
+      <td>Yes</td>
+      <td>No (controls totals)</td>
+    </tr>
+    <tr>
+      <td>Assigns defaults?</td>
+      <td>Yes</td>
+      <td>No</td>
+    </tr>
+    <tr>
+      <td>Stops over-consumption by entire team?</td>
+      <td>No</td>
+      <td>Yes</td>
+    </tr>
+    <tr>
+      <td>Typical Use</td>
+      <td>Prod admission controls, safe pod sizing</td>
+      <td>Multi-team/multi-tenant cluster resource fencing</td>
+    </tr>
+  </table>
+  <p><b>Tip:</b> <br>
+    Use <b>both</b> together for strong, production-grade resource policy: LimitRange for <u>per-pod controls</u>, ResourceQuota for <u>namespace-wide limits</u>.
+  </p>
+</section>
+<section>
+  <h2>19. CKA Practice: LimitRange vs ResourceQuota (Questions & Solutions)</h2>
+  
+  <h3 style="color: #005a9e;">Question 1: LimitRange Practice</h3>
+  <ul>
+    <li>Create a namespace <b>dev-restricted</b>.</li>
+    <li>Create a LimitRange named <code>mem-cpu-limit</code> to enforce:
+      <ul>
+        <li>Default memory <b>request</b>: <code>128Mi</code>, <b>limit</b>: <code>256Mi</code></li>
+        <li>Default CPU <b>request</b>: <code>50m</code>, <b>limit</b>: <code>200m</code></li>
+        <li>No container can set memory limit higher than <b>300Mi</b></li>
+      </ul>
+    </li>
+    <li>Test: Try a pod with no resource requests (should default), and a pod with memory limit above 300Mi (should fail).</li>
+  </ul>
+
+  <h4>Solution YAML</h4>
+  <pre>
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dev-restricted
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: mem-cpu-limit
+  namespace: dev-restricted
+spec:
+  limits:
+  - type: Container
+    default:
+      memory: 256Mi
+      cpu: 200m
+    defaultRequest:
+      memory: 128Mi
+      cpu: 50m
+    max:
+      memory: 300Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-defaults
+  namespace: dev-restricted
+spec:
+  containers:
+    - name: test
+      image: busybox
+      command: ["sleep", "60"]
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: test-too-much
+  namespace: dev-restricted
+spec:
+  containers:
+    - name: test
+      image: busybox
+      command: ["sleep", "60"]
+      resources:
+        limits:
+          memory: 400Mi
+  </pre>
+  <ul>
+    <li>
+      <b>Expected:</b>
+      <ul>
+        <li><code>test-defaults</code> defaults correctly (128Mi/256Mi/50m/200m)</li>
+        <li><code>test-too-much</code> fails to be created (exceeds LimitRange max)</li>
+      </ul>
+    </li>
+  </ul>
+  <hr>
+
+  <h3 style="color: #005a9e;">Question 2: ResourceQuota Practice</h3>
+  <ul>
+    <li>Create a namespace <b>team-quota</b>.</li>
+    <li>Create a ResourceQuota named <code>pod-mem-quota</code> to restrict:</li>
+      <ul>
+        <li>No more than <b>5 pods</b> at once</li>
+        <li>Total memory requests of all pods &le; <b>2Gi</b></li>
+      </ul>
+    <li>Test: Apply 5 pods (≤2Gi total memory requests, should succeed), then a 6th pod or 1 pod that would bring total requests above 2Gi (should fail).</li>
+  </ul>
+
+  <h4>Solution YAML</h4>
+  <pre>
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: team-quota
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: pod-mem-quota
+  namespace: team-quota
+spec:
+  hard:
+    pods: "5"
+    requests.memory: 2Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: quota-ok-1
+  namespace: team-quota
+spec:
+  containers:
+    - name: main
+      image: busybox
+      command: ["sleep", "60"]
+      resources:
+        requests:
+          memory: 512Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: quota-ok-2
+  namespace: team-quota
+spec:
+  containers:
+    - name: main
+      image: busybox
+      command: ["sleep", "60"]
+      resources:
+        requests:
+          memory: 512Mi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: quota-fail
+  namespace: team-quota
+spec:
+  containers:
+    - name: main
+      image: busybox
+      command: ["sleep", "60"]
+      resources:
+        requests:
+          memory: 1Gi
+  </pre>
+  <ul>
+    <li>
+      <b>Expected:</b>
+      <ul>
+        <li>First 4 pods with 512Mi mem requests are <b>allowed</b>. A 5th with 1Gi (total 3Gi requested) is <b>rejected</b>.</li>
+        <li>If you try to schedule 6 pods at once, the 6th will be <b>forbidden</b>.</li>
+      </ul>
+    </li>
+  </ul>
+  <h4>Tips for Exam/Practice:</h4>
+  <ul>
+    <li>Use <code>kubectl describe limitrange|resourcequota -n &lt;ns&gt;</code> to verify current policy & enforcement.</li>
+    <li>LimitRange errors are flagged immediately for pod creation, ResourceQuota rejections block at admission if the hard limit would be exceeded.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Scaling Command</h2>
+  <pre>kubectl scale deployment wordpress --replicas=3</pre>
+</section>
+
+<section>
+  <h2>Verification Steps</h2>
+  <ul>
+    <li>Get deployment: <code>kubectl get deployment wordpress</code></li>
+    <li>Check pods: <code>kubectl get pods -l app=wordpress</code></li>
+    <li>Describe a pod and confirm both containers show correct requests and limits: <code>kubectl describe pod &lt;name&gt;</code></li>
+  </ul>
+</section>
+
+<section>
+  <h2>CKA Tips</h2>
+  <ul>
+    <li>Always use resource <b>requests</b> for fairness and scheduling.</li>
+    <li>Set <b>limits</b> to exactly double if required, but don’t overcommit node resources in real clusters.</li>
+    <li>Rounding down helps ensure pod scheduling won’t fail.</li>
+    <li>Check all units carefully: <b>Mi</b> for memory, <b>m</b> for CPU.</li>
+    <li>Check with <code>kubectl get node</code> and <code>describe node</code> to

@@ -1,0 +1,172 @@
+<section style="margin:38px 0 28px 0; padding:28px; background:#f8fbfa; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color:#2066af; font-size:1.25em; margin-bottom:20px;">Practice Task: Cert-Manager CRDs Inspection & Field Extraction</h2>
+  <ol style="font-size:1.1em; line-height:1.8;">
+    <li>
+      <strong>Prepare the environment:</strong><br>
+      Switch to your desired Kubernetes cluster/context if needed.<br>
+      <pre style="background:#f4f7fa; padding:12px; border-radius:6px;"><code>kubectl config get-contexts
+kubectl config use-context &lt;your-context-name&gt;
+</code></pre>
+    </li>
+    <li>
+      <strong>Install cert-manager CRDs:</strong><br>
+      Download and apply cert-manager's CustomResourceDefinitions (adjust URL to the version provided in your environment or the cert-manager docs):<br>
+      <pre style="background:#f4f7fa; padding:12px; border-radius:6px; margin-top:8px;"><code>kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.crds.yaml
+</code></pre>
+    </li>
+    <li>
+      <strong>List all cert-manager related CRDs and store in a file:</strong><br>
+      <pre style="background:#f4f7fa; padding:12px; border-radius:6px;"><code>kubectl get crds | grep cert-manager &gt; cert-manager-crds.txt
+</code></pre>
+    </li>
+    <li>
+      <strong>Inspect a cert-manager CRD's <code>spec.subject</code> subfield and save details:</strong><br>
+      <span>Pick a main cert-manager CRD (e.g. <code>certificates.cert-manager.io</code>), and extract information about the <code>subject</code> field using <code>kubectl explain</code>:</span>
+      <pre style="background:#f4f7fa; padding:12px; border-radius:6px;"><code>kubectl explain certificates.spec.subject &gt; cert-manager-subject.txt
+</code></pre>
+    </li>
+  </ol>
+  <hr style="margin:24px 0 18px 0;">
+  <details>
+    <summary style="font-size:1.15em;cursor:pointer;color:#2066af;"><strong>Show Solution</strong></summary>
+    <div style="margin-top:18px;">
+      <ol style="line-height:1.7;">
+        <li>
+          <b>Switch context if needed:</b><br>
+          <pre style="background:#f4f7fa; padding:10px; border-radius:6px;">kubectl config use-context my-cluster</pre>
+        </li>
+        <li>
+          <b>Install cert-manager CRDs (replace URL with your cert-manager version if required):</b>
+          <pre style="background:#f4f7fa; padding:10px; border-radius:6px;">kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.crds.yaml</pre>
+        </li>
+        <li>
+          <b>List all cert-manager CRDs and save:</b>
+          <pre style="background:#f4f7fa; padding:10px; border-radius:6px;">kubectl get crds | grep cert-manager &gt; cert-manager-crds.txt</pre>
+        </li>
+        <li>
+          <b>Get the subject subfield docs and save:</b>
+          <pre style="background:#f4f7fa; padding:10px; border-radius:6px;">kubectl explain certificates.spec.subject &gt; cert-manager-subject.txt</pre>
+          <span style="font-size:.98em;color:#555;">
+            This command outputs an explanation such as:<br>
+            <code>
+            KIND:     Certificate<br>
+            VERSION:  cert-manager.io/v1<br>
+            FIELD:    subject &lt;Object&gt;<br>
+            ...
+            </code>
+          </span>
+        </li>
+      </ol>
+    </div>
+  </details>
+  <div style="margin-top:24px;background:#fffbdd; padding:12px 14px;border-radius:6px;font-size:1em;color:#655400;">
+    <b>Tip:</b> If you need to inspect other fields, use
+    <code>kubectl explain &lt;crd&gt;.spec.&lt;field&gt;</code>. For a full list of fields:
+    <code>kubectl explain certificates.spec --recursive</code>
+  </div>
+</section>
+<section style="margin:38px 0 28px 0; padding:28px; background:#f8fbfa; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color:#2066af; font-size:1.22em; margin-bottom:18px;">Practice Task: Define a Kubernetes CRD and Create a Custom Resource</h2>
+  <ol style="font-size:1.09em; line-height:1.8;">
+    <li>
+      Create a new CustomResourceDefinition (CRD) for a resource called <b>BackupPolicy</b> that is namespaced and allows users to specify:
+      <ul>
+        <li>A <code>schedule</code> (cron string)</li>
+        <li>A <code>retentionDays</code> value (integer)</li>
+        <li>A <code>targetPVC</code> name (string)</li>
+      </ul>
+      The CRD group should be <code>ops.cloudwithvarjosh</code> and version <code>v1</code>, and the plural name should be <code>backuppolicies</code>.
+    </li>
+    <li>
+      Deploy/Apply your CRD to the cluster.
+    </li>
+    <li>
+      Create a <b>BackupPolicy</b> custom resource named <code>mysql-backup</code> in the <code>default</code> namespace, with a schedule of "<code>0 1 * * *</code>", retention of <code>7</code> days, and targeting the PVC <code>mysql-data-pvc</code>.
+    </li>
+    <li>
+      Verify the resource was created and review its details.
+    </li>
+    <li>
+      Clean up all created resources.
+    </li>
+  </ol>
+  <hr style="margin:22px 0 15px 0;">
+  <details>
+    <summary style="font-size:1.07em;cursor:pointer;color:#2066af;"><strong>Show Solution</strong></summary>
+    <div style="margin-top:15px;">
+      <ol style="line-height:1.7;">
+        <li>
+          <b>Define the CRD in <code>backup-policy-crd.yaml</code>:</b>
+          <pre style="background:#f4f7fa; padding:10px; border-radius:6px;"><code>apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: backuppolicies.ops.cloudwithvarjosh
+spec:
+  group: ops.cloudwithvarjosh
+  names:
+    plural: backuppolicies
+    singular: backuppolicy
+    kind: BackupPolicy
+    shortNames:
+      - bp
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                schedule:
+                  type: string
+                  description: Cron-formatted backup schedule.
+                retentionDays:
+                  type: integer
+                  description: Days to keep completed backups.
+                targetPVC:
+                  type: string
+                  description: Name of the PVC to back up.</code></pre>
+        </li>
+        <li>
+          <b>Apply the CRD:</b>
+          <pre style="background:#f4f7fa; padding:10px; border-radius:6px;">kubectl apply -f backup-policy-crd.yaml</pre>
+        </li>
+        <li>
+          <b>Create the custom resource in <code>mysql-backup.yaml</code>:</b>
+          <pre style="background:#f4f7fa; padding:10px; border-radius:6px;"><code>apiVersion: ops.cloudwithvarjosh/v1
+kind: BackupPolicy
+metadata:
+  name: mysql-backup
+  namespace: default
+spec:
+  schedule: "0 1 * * *"
+  retentionDays: 7
+  targetPVC: mysql-data-pvc</code></pre>
+          <pre style="background:#f4f7fa; padding:10px; border-radius:6px;">kubectl apply -f mysql-backup.yaml</pre>
+        </li>
+        <li>
+          <b>Verify and review details:</b>
+          <pre style="background:#f4f7fa; padding:10px; border-radius:6px;">kubectl get backuppolicies
+kubectl describe backuppolicy mysql-backup
+kubectl get backuppolicy mysql-backup -o yaml</pre>
+        </li>
+        <li>
+          <b>Clean up:</b>
+          <pre style="background:#f4f7fa; padding:10px; border-radius:6px;">kubectl delete -f mysql-backup.yaml
+kubectl delete -f backup-policy-crd.yaml</pre>
+        </li>
+      </ol>
+      <div style="margin-top:13px;background:#fffbe5; padding:10px 13px;border-radius:5px;font-size:1em;color:#655400;">
+        <b>Note:</b> This CRD only stores backup policy intent; no backup is triggered unless a suitable controller is running.
+      </div>
+    </div>
+  </details>
+  <div style="margin-top:19px;background:#fffbe5; padding:10px 13px;border-radius:5px;font-size:1em;color:#655400;">
+    <b>Pro tip:</b>
+    Use <code>kubectl explain backuppolicy.spec</code> for field details. In real clusters, a custom controller/Operator is needed to act on this policy.
+  </div>
+</section>

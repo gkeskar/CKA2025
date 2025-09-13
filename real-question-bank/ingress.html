@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CKA Q-04: Ingress Resource (Full Setup, Solution, & Verification)</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 40px; background: #f9f9f9; }
+    h1 { color: #2962FF; }
+    .section-title { margin-top: 22px; color: #1976d2; }
+    .question-block { background: #fff; border-radius: 6px; box-shadow: 0 2px 6px #ececec; padding: 24px; margin-bottom: 32px; }
+    pre { background: #f3f3f3; padding: 12px; border-radius: 4px; overflow-x: auto; }
+    code { font-family: Consolas, Monaco, monospace; }
+    ul, ol { margin-top: 10px; }
+    table { border-collapse: collapse; margin-top: 15px; }
+    th, td { border: 1px solid #d0d0d0; padding: 8px; text-align: left; }
+    th { background: #f0f6ff; }
+  </style>
+</head>
+<body>
+  <h1>CKA Q-04: Ingress Resource – Complete Scenario</h1>
+
+  <div class="question-block">
+    <div class="section-title">Question</div>
+    <div>
+      Create a new <b>Ingress</b> resource <code>echo</code> in the <code>echo-sound</code> namespace.<br>
+      <b>Expose</b> Service <code>echoserver-service</code> on <code>http://example.org/echo</code> using Service port <b>8080</b>.<br>
+      <br>
+      The availability of Service <code>echoserver-service</code> can be checked using:<br>
+      <pre><code>curl -o /dev/null -s -w "%{http_code}\n" http://example.org/echo</code></pre>
+      <i>This command should return <b>200</b>.</i>
+    </div>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title">Preparation (with NGINX Ingress Controller)</div>
+    <ol>
+      <li>
+        <b>Create namespace:</b>
+        <pre><code>apiVersion: v1
+kind: Namespace
+metadata:
+  name: echo-sound
+        </code></pre>
+        <code>kubectl apply -f namespace.yaml</code>
+      </li>
+      <li>
+        <b>Install NGINX Ingress Controller:</b>
+        <pre><code>kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.10.1/deploy/static/provider/cloud/deploy.yaml
+kubectl get pods -A | grep ingress
+        </code></pre>
+        <i>Wait for all ingress controller pods to show <b>Running</b>.</i>
+      </li>
+      <li>
+        <b>Deploy echo server app and service:</b>
+        <pre><code># echoserver-deploy.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echoserver
+  namespace: echo-sound
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: echoserver
+  template:
+    metadata:
+      labels:
+        app: echoserver
+    spec:
+      containers:
+      - name: echoserver
+        image: hashicorp/http-echo
+        args:
+          - "-text=hello"
+        ports:
+          - containerPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: echoserver-service
+  namespace: echo-sound
+spec:
+  ports:
+    - port: 8080
+      targetPort: 5678
+  selector:
+    app: echoserver
+        </code></pre>
+        <code>kubectl apply -f echoserver-deploy.yaml</code>
+      </li>
+    </ol>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title">Solution (Ingress Manifest)</div>
+    <pre><code>apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: echo
+  namespace: echo-sound
+spec:
+  rules:
+    - host: example.org
+      http:
+        paths:
+          - path: /echo
+            pathType: Prefix
+            backend:
+              service:
+                name: echoserver-service
+                port:
+                  number: 8080
+    </code></pre>
+    <code>kubectl apply -f echo-ingress.yaml</code>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title">Verification</div>
+    <ol>
+      <li>
+        Confirm Ingress exists and is configured:
+        <pre><code>kubectl get ingress -n echo-sound
+kubectl describe ingress echo -n echo-sound
+        </code></pre>
+      </li>
+      <li>
+        Test using curl:
+        <pre><code># Get node IP
+kubectl get nodes -o wide
+
+# Test with NodePort (replace &lt;NODE-IP&gt; with actual node IP)
+curl -H "Host: example.org" http://&lt;NODE-IP&gt;:31585/echo</code></pre>
+        <b>Should return:</b>
+        <pre><code>200</code></pre>
+        <div class="note">
+          <b>Note:</b> The port 31585 comes from the NGINX Ingress Controller service NodePort:
+          <pre><code>kubectl get svc -n ingress-nginx</code></pre>
+          Look for <code>80:31585/TCP</code> where 31585 is the NodePort that maps to the internal port 80.
+          Since LoadBalancer EXTERNAL-IP is &lt;pending&gt;, we use the NodePort to access the ingress controller.
+        </div>
+        <i>(Alternative: For local testing, you can add <code>example.org</code> to <code>/etc/hosts</code> pointing to your Ingress controller's IP and use: <code>curl -o /dev/null -s -w "%{http_code}\n" http://example.org/echo</code>)</i>
+      </li>
+    </ol>
+  </div>
+</body>
+</html>

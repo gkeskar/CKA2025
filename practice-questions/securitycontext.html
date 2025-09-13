@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CKA Practice: Pod SecurityContext, Capabilities & User Lab</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 2em; color:#223;}
+    h2, h3 { color: #22527d; }
+    pre, code { background: #f3f3f3; border: 1px solid #d1d1d1; border-radius: 4px; padding: 10px; }
+    .tip { background: #eef7fc; border-left: 3px solid #53aadd; padding: 1em; margin: 1.5em 0;}
+    ul { margin-left: 2em;}
+    ol { margin-left: 2em;}
+    .verify { color: #22527d; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+<h2>CKA Practice Guide: Pod SecurityContext & Capabilities</h2>
+
+<p>
+This guide covers common CKA pod security context tasks. Practice each step and use <b>kubectl exec</b> and YAML editing skills to test your understanding!
+</p>
+
+<hr/>
+
+<h3>1️⃣ Practice: Run Container as Non-root User</h3>
+<div>
+  <b>Task:</b> Create a Pod named <code>nonroot</code> with a busybox container that runs as user <code>1001</code> (not root).
+  <pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: nonroot
+spec:
+  containers:
+  - name: busy
+    image: busybox
+    command: ['sh', '-c', 'sleep 3600']
+    securityContext:
+      runAsUser: 1001
+      runAsNonRoot: true
+  restartPolicy: Never
+  </pre>
+  <div class="verify">
+    <b>Verify:</b><br>
+    <code>kubectl exec -it nonroot -- id</code> <br>
+    Should show <b>uid=1001</b> (not 0/root).
+  </div>
+</div>
+
+<hr/>
+
+<h3>2️⃣ Practice: Forbid Privilege Escalation</h3>
+<div>
+  <b>Task:</b> Create Pod <code>no-priv-esc</code> where the container cannot gain additional privileges.
+  <pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: no-priv-esc
+spec:
+  containers:
+  - name: test
+    image: busybox
+    command: ['sh', '-c', 'sleep 3600']
+    securityContext:
+      allowPrivilegeEscalation: false
+  restartPolicy: Never
+  </pre>
+  <div class="verify">
+    <b>Why this?</b> Prevents <b>SUID</b> and other privilege escalation even if the app is vulnerable.
+  </div>
+</div>
+
+<hr/>
+
+<h3>3️⃣ Practice: Use Linux Capabilities (Add and Drop)</h3>
+<div>
+  <b>Task:</b> Create Pod <code>cap-netadmin</code> where container has <code>CAP_NET_ADMIN</code> (and drops all others)<br>
+  <pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: cap-netadmin
+spec:
+  containers:
+  - name: toolbox
+    image: busybox
+    command: ['sh', '-c', 'sleep 3600']
+    securityContext:
+      capabilities:
+        add: ["NET_ADMIN"]
+        drop: ["ALL"]
+  restartPolicy: Never
+  </pre>
+  <div class="verify">
+    <b>Verify (List caps inside container):</b><br>
+    <code>kubectl exec -it cap-netadmin -- sh -c 'capsh --print || grep Cap /proc/1/status'</code>
+  </div>
+</div>
+
+<hr/>
+
+<h3>4️⃣ Practice: Run Privileged Container</h3>
+<div>
+  <b>Task:</b> Create Pod <code>privpod</code> with <b>privileged: true</b>
+  <pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: privpod
+spec:
+  containers:
+  - name: p
+    image: busybox
+    command: ['sh', '-c', 'sleep 3600']
+    securityContext:
+      privileged: true
+  restartPolicy: Never
+  </pre>
+  <div class="verify">
+    <b>Verify:</b>
+    <pre>
+kubectl exec -it privpod -- sh -c 'cat /proc/1/status'
+# Or try mounting host directories (should be possible in a true privileged pod)
+    </pre>
+  </div>
+</div>
+
+<hr/>
+
+<h3>5️⃣ Practice: Enforce ReadOnly Root Filesystem</h3>
+<div>
+  <b>Task:</b> Create Pod <code>readonly-root</code> with <b>readOnlyRootFilesystem: true</b>
+  <pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: readonly-root
+spec:
+  containers:
+  - name: busy
+    image: busybox
+    command: ['sh', '-c', 'sleep 3600']
+    securityContext:
+      readOnlyRootFilesystem: true
+  restartPolicy: Never
+  </pre>
+  <div class="verify">
+    <b>Verify:</b>
+    <pre>
+kubectl exec -it readonly-root -- touch /root/foo
+# Should fail (read-only file system error)
+    </pre>
+  </div>
+</div>
+
+<hr/>
+
+<h3>6️⃣ Bonus: Pod-level vs Container-level SecurityContext</h3>
+<ul>
+  <li><b>Pod-level</b> <code>securityContext:</code> (spec.securityContext) affects <b>all containers</b> except where overridden at the container level.</li>
+  <li><b>Container-level</b> always takes precedence for that container.</li>
+</ul>
+<pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: podsec
+spec:
+  securityContext:           # applies to ALL containers unless overriden
+    runAsUser: 1005
+  containers:
+    - name: busy
+      image: busybox
+      command: ['sh', '-c', 'sleep 3600']
+      # runAsUser here would override pod-level
+  restartPolicy: Never
+</pre>
+
+<hr/>
+<h3>7️⃣ Rapid-fire YAML Practice Tips</h3>
+<ul>
+  <li>Always check <code>securityContext</code> position (container vs pod).</li>
+  <li>All values (user, caps, read-only) can be set <b>per container</b> for multi-container pods.</li>
+  <li>Global fields: <code>fsGroup</code>, <code>supplementalGroups</code> at pod-level only.</li>
+</ul>
+
+<div class="tip">
+  <b>CKA exam tips:</b>
+  <ul>
+    <li>Edit existing YAMLs in the exam as needed (often they’ll give you a pod, you add securityContext).</li>
+    <li>Verify results by <code>kubectl exec ... -- id</code> or other shell commands.</li>
+    <li>If unsure, <code>kubectl explain pod.spec.containers.securityContext</code> gives all fields/permissions instantly.</li>
+    <li>Use <a href="https://kubernetes.io/docs/tasks/configure-pod-container/security-context/" target="_blank">Kubernetes SecurityContext docs</a> for quick reference.</li>
+  </ul>
+</div>
+
+</body>
+</html>

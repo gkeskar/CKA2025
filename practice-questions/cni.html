@@ -1,0 +1,272 @@
+<section style="margin-top: 29px; padding: 25px; background: #f4f8fd; border-radius: 9px; box-shadow: 0 1.5px 5px rgba(0,0,0,0.04);">
+  <h2 style="color: #2066af; font-size: 1.13em;">Task: Identify CNI Plugin and Config File</h2>
+  <ol style="font-size: 1.04em; line-height: 1.7;">
+    <li>
+      <b>Which networking (CNI) plugin is configured in your cluster and where is its config file located?</b>
+      <ul>
+        <li>
+          The kubelet looks for CNI config files in <code>/etc/cni/net.d/</code> on <b>all control plane and worker nodes</b> by default.
+        </li>
+        <li>
+          To see which CNI is being used, list CNI config files and view their contents:
+          <pre style="background:#f8fbfd; padding:10px; border-radius:6px;">find /etc/cni/net.d/
+cat /etc/cni/net.d/&lt;your-cni-file&gt;</pre>
+          <span class="ex">e.g. for Weave Net:</span>
+          <pre style="background:#f5ffff; padding:10px; border-radius:4px;">
+/etc/cni/net.d/10-weave.conflist
+</pre>
+          <pre style="background:#f5ffff; padding:10px; border-radius:4px;">
+{
+    "cniVersion": "0.3.0",
+    "name": "weave",
+    ...
+}
+</pre>
+        </li>
+      </ul>
+    </li>
+    <li>
+      <b>Summary:</b>
+      <ul>
+        <li>
+          The <b>name</b> field in the config file tells you which plugin manages pod networking (e.g. <code>weave</code>, <code>calico</code>, <code>flannel</code>).
+        </li>
+        <li>
+          File location, by default: <code>/etc/cni/net.d/&lt;something&gt;.(conf|conflist)</code> on every node.
+        </li>
+      </ul>
+    </li>
+    <li>
+      <b>Exam/Real-World Tip:</b>
+      <div class="tip" style="font-size: 0.98em;">
+        This process applies to all major Kubernetes distributions. The CNI config directory and naming convention are standardized—you can always check <code>/etc/cni/net.d</code> to determine the current network provider.
+      </div>
+    </li>
+  </ol>
+</section>
+
+<section style="margin-top: 38px; padding: 28px; background: #f8fbfa; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color: #2066af; font-size: 1.2em;">CNI Plugin Feature Quick Reference</h2>
+  <table style="border-collapse: collapse; width: 100%; margin: 14px 0 24px 0;">
+    <thead>
+      <tr style="background: #dae8fc;">
+        <th style="padding: 8px; border: 1px solid #b6c4d7;">CNI Plugin</th>
+        <th style="padding: 8px; border: 1px solid #b6c4d7;">When To Use</th>
+        <th style="padding: 8px; border: 1px solid #b6c4d7;">NetworkPolicy</th>
+        <th style="padding: 8px; border: 1px solid #b6c4d7;">Encapsulation</th>
+        <th style="padding: 8px; border: 1px solid #b6c4d7;">Encryption Support</th>
+        <th style="padding: 8px; border: 1px solid #b6c4d7;">BGP/Advanced Routing</th>
+        <th style="padding: 8px; border: 1px solid #b6c4d7;">Multi-NIC (Multus)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;"><b>Calico</b></td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Network policy, BGP, advanced routing.</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Yes</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">IP-in-IP, VXLAN, None</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Wireguard (yes)</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Yes</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Yes</td>
+      </tr>
+      <tr>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;"><b>Cilium</b></td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">eBPF, advanced security, fast/observability.</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Yes</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">VXLAN, Geneve</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Yes (IPsec/Wireguard)</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">No</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Yes</td>
+      </tr>
+      <tr>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;"><b>Flannel</b></td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Simple, basic networking, good for beginners.</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">No</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">VXLAN, host-gw, others</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">No</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">No</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Yes</td>
+      </tr>
+      <tr>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;"><b>Weave Net</b></td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Network policy, built-in encryption, P2P mesh.</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Yes</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Weave overlay</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Yes (built-in, easy)</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">No</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Yes</td>
+      </tr>
+      <tr>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;"><b>Canal</b></td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Basic plus network policy (Calico+Flannel).</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Yes</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Flannel (VXLAN, host-gw)</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">No</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">No</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Yes</td>
+      </tr>
+      <tr>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;"><b>Multus</b></td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Multi-interface (attach multiple CNIs to pods).</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Depends on underlying CNI</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Depends on underlying CNI</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Depends on underlying CNI</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;">Depends on underlying CNI</td>
+        <td style="padding: 7px; border: 1px solid #c9d7ee;"><b>N/A (enables multi-CNI)</b></td>
+      </tr>
+    </tbody>
+  </table>
+  <div style="margin-left: 0; margin-top: 8px; font-size: .98em;">
+    <strong>Quick Selection Guide:</strong>
+    <ul style="margin:8px 0 0 20px;">
+      <li>
+        <b>Use <span style="color:#2066af;">Calico</span></b> if you need network policy support, BGP/advanced routing, or encryption (Wireguard).
+      </li>
+      <li>
+        <b>Use <span style="color:#2066af;">Cilium</span></b> for eBPF, high-performance, obsevability, deep network policy, and encryption.
+      </li>
+      <li>
+        <b>Use <span style="color:#2066af;">Flannel</span></b> for simple overlays (no policies).
+      </li>
+      <li>
+        <b>Use <span style="color:#2066af;">Weave Net</span></b> for mesh networking + built-in encryption + easy setup.
+      </li>
+      <li>
+        <b>Use <span style="color:#2066af;">Canal</span></b> for hybrid Flannel w/network policy via Calico.
+      </li>
+      <li>
+        <b>Use <span style="color:#2066af;">Multus</span></b> to allow multiple networks/interfaces on a pod (only if task asks for this capability).</li>
+    </ul>
+    <div style="background:#fffbdd; padding:12px 14px; border-radius:6px; margin-top:18px; color:#655400;">
+      <b>Exam Tips:</b> <br>
+      Be sure to install the plugin <b>matching the scenario's requirements</b> (e.g., if explicit need for encryption, network policy, or multi-network, don't pick Flannel).
+      When in doubt, check the official documentation or plugin YAML comments for feature support!
+    </div>
+  </div>
+</section>
+
+<section style="margin-top: 38px; padding: 28px; background: #f8fbfa; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color: #2066af; font-size: 1.23em; margin-bottom: 18px;">Solutions for CNI Plugin Practice Tasks</h2>
+  <ol style="font-size: 1.08em; line-height: 1.8;">
+    <li>
+      <b>Install a specified CNI plugin (Calico with Tigera Operator):</b><br>
+      <pre style="background:#f4f7fa; padding:12px; border-radius:6px;"><code>kubectl apply -f https://docs.projectcalico.org/manifests/tigera-operator.yaml
+curl -O https://docs.projectcalico.org/manifests/custom-resources.yaml
+kubectl apply -f custom-resources.yaml
+</code></pre>
+    </li>
+    <li>
+      <b>Flannel with a custom Pod network CIDR:</b><br>
+      Download the Flannel manifest:<br>
+      <pre style="background:#f4f7fa; padding:12px; border-radius:6px;"><code>curl -O https://raw.githubusercontent.com/flannel-io/flannel/master/Documentation/kube-flannel.yml
+</code></pre>
+      Edit it to set the Pod CIDR:<br>
+      Search for <code>Network</code> in the config section and update as shown.<br>
+      <pre style="background:#f4f7fa; padding:9px; border-radius:6px;"><code>- name: FLANNEL_NETWORK
+  value: "10.244.10.0/16"
+</code></pre>
+      Apply:<br>
+      <pre style="background:#f4f7fa; padding:10px; border-radius:6px;"><code>kubectl apply -f kube-flannel.yml
+</code></pre>
+    </li>
+    <li>
+      <b>Ensure NetworkPolicy support:</b><br>
+      Use Calico/Cilium/Weave. Test with a sample policy:
+      <pre style="background:#f4f7fa; padding:9px; border-radius:6px;"><code>kubectl apply -f - &lt;&lt;EOF
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: default
+spec:
+  podSelector: {}
+  policyTypes:
+  - Ingress
+EOF
+</code></pre>
+      If the policy is enforced and pods can't communicate, NetworkPolicy is supported.
+    </li>
+    <li>
+      <b>Calico with VXLAN encapsulation:</b><br>
+      Edit the <code>custom-resources.yaml</code> file:
+      <pre style="background:#f4f7fa; padding:10px; border-radius:6px;"><code>...
+  calicoNetwork:
+    ipPools:
+    - cidr: 192.168.0.0/16
+      encapsulation: VXLAN
+      ...
+</code></pre>
+      Then:
+      <pre style="background:#f4f7fa; padding:9px; border-radius:6px;"><code>kubectl apply -f custom-resources.yaml
+</code></pre>
+    </li>
+    <li>
+      <b>Edit NAT and block size (Calico):</b><br>
+      In <code>custom-resources.yaml</code> (before apply):<br>
+      <pre style="background:#f4f7fa; padding:10px; border-radius:6px;"><code>...
+    ipPools:
+    - cidr: 192.168.0.0/16
+      blockSize: 28
+      natOutgoing: false
+      ...
+</code></pre>
+      Save and apply as before.
+    </li>
+    <li>
+      <b>Enable pod network encryption (Weave Net):</b><br>
+      Set a password (can be random or exam-provided):<br>
+      <pre style="background:#f4f7fa; padding:9px; border-radius:6px;"><code>export WEAVE_PASSWORD=YourStrongPasswordHere
+kubectl apply -f "https://cloud.weave.works/k8s/net?k8s-version=$(kubectl version | base64 | tr -d '\n')"
+</code></pre>
+      Or, for Cilium with encryption:<br>
+      <pre style="background:#f4f7fa; padding:9px; border-radius:6px;"><code>helm install cilium cilium/cilium --version 1.12.0 \
+  --namespace kube-system \
+  --set encryption.enabled=true
+</code></pre>
+    </li>
+    <li>
+      <b>Restrict Calico IP pool to worker nodes only:</b><br>
+      In <code>custom-resources.yaml</code>:
+      <pre style="background:#f4f7fa; padding:10px; border-radius:6px;"><code>...
+    ipPools:
+    - cidr: 192.168.0.0/16
+      nodeSelector: "node-role.kubernetes.io/worker == ''"
+      ...
+</code></pre>
+      Adjust the <code>nodeSelector</code> based on your cluster labeling convention.
+    </li>
+    <li>
+      <b>Upgrade or uninstall a CNI:</b><br>
+      Uninstall Flannel:
+      <pre style="background:#f4f7fa; padding:9px; border-radius:6px;"><code>kubectl delete -f kube-flannel.yml
+</code></pre>
+      Install Calico after cleanup. Always check remaining CNI pods with:
+      <pre style="background:#f4f7fa; padding:7px; border-radius:6px;"><code>kubectl get pods -n kube-system
+</code></pre>
+    </li>
+    <li>
+      <b>Verify plugin functionality and troubleshooting:</b><br>
+      <pre style="background:#f4f7fa; padding:9px; border-radius:6px;"><code>kubectl get pods -A | grep -E "calico|flannel|weave|cilium"
+kubectl describe pod <PODNAME> -n kube-system  # or respective namespace
+kubectl logs <PODNAME> -n kube-system
+</code></pre>
+      <span>If you see CrashLoopBackOff, check your pod CIDR, node taints, or log error messages.</span>
+    </li>
+    <li>
+      <b>Install Multus for multiple networks:</b><br>
+      <pre style="background:#f4f7fa; padding:10px; border-radius:6px;"><code>kubectl apply -f https://raw.githubusercontent.com/k8snetworkplumbingwg/multus-cni/master/deployments/multus-daemonset.yml
+</code></pre>
+      <span>Edit or apply a <code>NetworkAttachmentDefinition</code> CRD as needed for secondary CNI networks.</span>
+    </li>
+  </ol>
+  <div style="background:#fffbdd; padding:12px 14px; border-radius:6px; margin-top:28px; font-size:1em; color:#655400;">
+    <b>Pro Tips:</b>
+    <ul style="margin-top: 7px;">
+      <li>Always download and inspect manifests before applying – check for <code>cidr</code>, <code>encapsulation</code>, and feature fields.</li>
+      <li>If a manifest variable isn't present, add or override it as allowed by documentation.</li>
+      <li>For advanced CNIs (Cilium, Multus), follow the official docs for Helm installs or custom resource application.</li>
+      <li>Test networking (e.g., by running <code>kubectl run -it --rm busybox --image=busybox -- sh</code> and pinging another pod).</li>
+    </ul>
+  </div>
+</section>
+

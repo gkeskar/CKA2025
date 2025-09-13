@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Kubernetes Affinity & Anti-Affinity – Quick Practice Guide</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    body { font-family: Arial, sans-serif; background:#f4f9fd; color:#233d4d; margin:3em auto; max-width:640px; }
+    h1 { color:#125687; text-align:center; }
+    section { background:white; border-radius:8px; padding:1.5em 2em 2em 2em; margin-bottom:2em; box-shadow:0 2px 8px rgba(80,130,183,0.08);}
+    h2 { color:#21739c; font-size:1.18em; margin-top:1.2em;}
+    pre {
+  background: #eaf3fa;
+  border-radius: 5px;
+  font-size: 0.99em;
+  padding: 0.7em;
+  overflow-x: auto;
+  white-space: pre;
+  max-width: 100%;
+}
+code {
+  background: #eaf3fa;
+  border-radius: 4px;
+  font-size: 0.98em;
+  padding: 2px 5px;
+  font-family: "Fira Mono", "Consolas", "Monaco", monospace;
+  line-height: 1;
+  display: inline;
+  vertical-align: baseline;
+}
+    ul, ol { margin-left:1.2em;}
+    .tip { background:#edf9ee; color:#167a1d; padding:0.5em 1em; border-radius:4px; margin-bottom:1em; }
+    .protip { background:#fffbe5; color:#655400; padding:10px 13px; border-radius:5px; margin-top:18px; }
+    details { margin-top: 1em; }
+    summary { font-size:1.06em; color:#2066af; cursor:pointer; }
+  </style>
+</head>
+<body>
+  <h1>Kubernetes Affinity & Anti-Affinity: Practical Exercises</h1>
+  
+  <section>
+    <h2>Background</h2>
+    <p>
+      <b>Node Affinity</b> and <b>Pod Affinity/Anti-Affinity</b> allow you to control which nodes or groups of pods your pods can (or cannot) be scheduled on, using labels.<br>
+      Practice these scheduling features to influence pod placement in realistic scenarios.
+    </p>
+  </section>
+  
+  <section>
+    <h2>Practice 1: Preferred Node Affinity (Soft)</h2>
+    <ol>
+  <li>
+    Label your nodes:
+    <pre>kubectl label node &lt;node1&gt; az=zone1
+kubectl label node &lt;node2&gt; az=zone2</pre>
+  </li>
+  <li>
+    Create a pod that <b>prefers</b> to run in <code>zone1</code> (but will accept <code>zone2</code> if needed).
+  </li>
+</ol>
+    <details>
+      <summary><strong>Show Example</strong></summary>
+      <pre>apiVersion: v1
+kind: Pod
+metadata:
+  name: soft-affinity
+spec:
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 80
+          preference:
+            matchExpressions:
+              - key: az
+                operator: In
+                values: [zone1]
+        - weight: 20
+          preference:
+            matchExpressions:
+              - key: az
+                operator: In
+                values: [zone2]
+  containers:
+    - name: test
+      image: registry.k8s.io/pause:3.8
+</pre>
+    </details>
+    <div class="protip">
+      <b>Pro tip:</b> Use <code>kubectl get pod -o wide</code> to see which node your pod was scheduled on.
+    </div>
+  </section>
+  
+  <section>
+    <h2>Practice 2: Required Node Affinity (Hard)</h2>
+    <ol>
+      <li>Label a node: <pre><code>kubectl label node &lt;node1&gt; az=zone1</code></pre></li>
+      <li>Create a pod that will <b>only</b> run on nodes in <code>zone1</code>.</li>
+    </ol>
+    <details>
+      <summary><strong>Show Example</strong></summary>
+      <pre>affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: az
+              operator: In
+              values: [zone1]
+</pre>
+    </details>
+  </section>
+  
+  <section>
+    <h2>Practice 3: Node Anti-Affinity</h2>
+    <ol>
+      <li>Prefer or require a pod to <b>avoid</b> a particular zone.</li>
+    </ol>
+    <details>
+      <summary><strong>Show Example</strong></summary>
+      <b>Soft (prefer NOT zone1):</b>
+      <pre>affinity:
+  nodeAffinity:
+    preferredDuringSchedulingIgnoredDuringExecution:
+      - weight: 100
+        preference:
+          matchExpressions:
+            - key: az
+              operator: NotIn
+              values: [zone1]
+</pre>
+      <b>Hard (never zone1):</b>
+      <pre>affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: az
+              operator: NotIn
+              values: [zone1]
+</pre>
+    </details>
+  </section>
+
+  <section style="margin:38px 0 28px 0; padding:28px; background:#f8fbfa; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color:#2066af; font-size:1.18em; margin-bottom:18px;">Practice Task: Deployment With Pod Anti-Affinity Per Node</h2>
+  <ol style="font-size:1.09em; line-height:1.8;">
+    <li>
+      In Namespace <code>project-tiger</code> create a Deployment named <code>deploy-important</code> with <b>3 replicas</b>.
+    </li>
+    <li>
+      Set label <code>id=very-important</code> on both the Deployment and its Pods.
+    </li>
+    <li>
+      Each Pod should have two containers:
+      <ul>
+        <li><b>container1</b>: image <code>nginx:1.17.6-alpine</code></li>
+        <li><b>container2</b>: image <code>google/pause</code></li>
+      </ul>
+    </li>
+    <li>
+      There must never be more than one Pod of this Deployment per node: use <code>topologyKey: kubernetes.io/hostname</code> with <b>PodAntiAffinity</b>.
+    </li>
+    <li>
+      <i>Because there are two worker nodes and you request three Pods, one Pod will remain unscheduled—similar to DaemonSet spreading via Deployment.</i>
+    </li>
+  </ol>
+  <hr style="margin:22px 0 15px 0;">
+  <details>
+    <summary style="font-size:1.07em;cursor:pointer;color:#2066af;"><strong>Show Solution</strong></summary>
+    <div style="margin-top:15px;">
+      <b>PodAntiAffinity Method (recommended):</b>
+      <ol style="line-height:1.7;">
+        <li>
+          <b>Generate and edit the Deployment YAML:</b>
+          <pre>
+kubectl -n project-tiger create deployment --image=nginx:1.17.6-alpine deploy-important --dry-run=client -o yaml > 12.yaml
+vim 12.yaml
+          </pre>
+        </li>
+        <li>
+          <b>Edit <code>12.yaml</code> as follows:</b>
+          <pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deploy-important
+  namespace: project-tiger
+  labels:
+    id: very-important
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      id: very-important
+  template:
+    metadata:
+      labels:
+        id: very-important
+    spec:
+      containers:
+      - name: container1
+        image: nginx:1.17.6-alpine
+      - name: container2
+        image: google/pause
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: id
+                operator: In
+                values:
+                - very-important
+            topologyKey: kubernetes.io/hostname
+          </pre>
+        </li>
+        <li>Apply the Deployment:</li>
+        <pre>kubectl apply -f 12.yaml</pre>
+        <li>Check pod scheduling/distribution:</li>
+        <pre>
+kubectl -n project-tiger get pods -l id=very-important -o wide
+        </pre>
+        <li>
+          You should see one running Pod per worker node, and one Pending/unassigned Pod (since anti-affinity prevents more than one per <code>hostname</code>).
+        </li>
+      </ol>
+      <div style="background:#fffbe4; padding:12px 14px; border-radius:6px; margin-top:16px; font-size:1em; color:#655400;">
+        <strong>Tip:</strong>
+        <ul style="margin-left:1em;">
+          <li><b>topologyKey</b> is often <code>kubernetes.io/hostname</code>, but you may confirm by running <code>kubectl get node --show-labels</code>.</li>
+          <li>You could also use <code>topologySpreadConstraints</code> for similar effect, but <b>anti-affinity</b> is the simplest way to guarantee only one Pod per node.</li>
+        </ul>
+      </div>
+    </div>
+  </details>
+</section>
+  
+ <section>
+  <h2>Practice 4: Pod Affinity & Anti-Affinity</h2>
+  <ol>
+    <li>
+      <b>Pod Anti-Affinity (Redis Example):</b><br>
+      Create a Deployment named <code>redis-cache</code> with <b>3 replicas</b> using the image <code>redis:3.2-alpine</code>, and add the label <code>app=store</code> to all pods.<br>
+      Ensure that no two <code>redis-cache</code> pods can exist on the same node using Pod Anti-Affinity.
+      <details>
+        <summary><strong>Show Example YAML</strong></summary>
+        <pre>apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis-cache
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: store
+  template:
+    metadata:
+      labels:
+        app: store
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchExpressions:
+                  - key: app
+                    operator: In
+                    values: [store]
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: redis
+          image: redis:3.2-alpine
+</pre>
+      </details>
+    </li>
+    <li style="margin-top:16px">
+      <b>Pod Affinity & Anti-Affinity (Web Example):</b><br>
+      Create a Deployment named <code>web-store</code> with <b>3 replicas</b> using the image <code>nginx</code> and label <code>app=web-store</code>.<br>
+      Add affinity rules:
+      <ul>
+        <li>Each web pod is scheduled on a node already running a <code>store</code> pod (Pod Affinity).</li>
+        <li>Web pods avoid running on the same node as other web pods (Pod Anti-Affinity).</li>
+      </ul>
+      <details>
+        <summary><strong>Show Example YAML</strong></summary>
+        <pre>apiVersion: apps/v1
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-server
+spec:
+  selector:
+    matchLabels:
+      app: web-store
+  replicas: 3
+  template:
+    metadata:
+      labels:
+        app: web-store
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: app
+                operator: In
+                values:
+                - web-store
+            topologyKey: "kubernetes.io/hostname"
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: app
+                operator: In
+                values:
+                - store
+            topologyKey: "kubernetes.io/hostname"
+      containers:
+      - name: web-app
+        image: nginx:1.16-alpine

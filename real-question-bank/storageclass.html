@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>StorageClass low-latency Setup Guide</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #f8fafc; color: #1b2630; margin: 36px;}
+    .container { max-width: 900px; margin: auto; background: #fff; padding: 2.2em 3em; border-radius: 12px; box-shadow: 0 3px 18px #0002;}
+    h1 { color: #147ba5; }
+    h2 { color: #195b6b; }
+    h3 { color: #b65710; }
+    code, pre { background: #f3f6fb; border-radius: 4px; color: #1f3350; }
+    pre { padding: 12px; overflow-x: auto; }
+    ul, ol { margin-left: 2em; }
+    .note { background: #fffbe0; padding: .7em 1.2em; border-left: 5px solid #e7d60a; margin: 1em 0;}
+    .important { background: #ffe0e4; color: #a11617; padding: .5em .9em; border-left: 5px solid #e94444;}
+    .section { margin-bottom: 2.5em;}
+    a { color: #147ba5; }
+    .bluetag { background: #4595f6; color: #fff; border-radius: 4px; padding: 1px 6px; font-size: 1em; margin-right: 5px;}
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <h1>StorageClass "low-latency" Setup Scenario</h1>
+
+  <div class="section">
+    <h2>Question</h2>
+    <ol>
+      <li><span class="bluetag">1</span> Create a new <strong>StorageClass</strong> named <code>low-latency</code> that uses the existing provisioner <code>rancher.io/local-path</code>.</li>
+      <li><span class="bluetag">2</span> Set the <b>volumeBindingMode</b> to <code>WaitForFirstConsumer</code>. <span class="important">(Mandatory.)</span></li>
+      <li><span class="bluetag">3</span> Make <code>low-latency</code> the <strong>default StorageClass</strong> for your cluster.</li>
+      <li><span class="bluetag">4</span> <b>Do NOT</b> modify any existing Deployments or PersistentVolumeClaims.</li>
+    </ol>
+  </div>
+
+  <div class="section">
+    <h2>Preparation (Optional: Simulate Provisioner, Test ENV)</h2>
+    <ol>
+      <li>If you want to test this on a fresh cluster, install the <a href="https://github.com/rancher/local-path-provisioner" target="_blank">local-path-provisioner</a> (only if not already installed):</li>
+      <li>
+        Apply <code>local-path-provisioner</code>:
+        <pre>
+kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/master/deploy/local-path-storage.yaml
+        </pre>
+        <div class="note">
+          This step is only needed in a cluster that doesn't already have <code>rancher.io/local-path</code> StorageClass available.
+        </div>
+      </li>
+      <li>
+        Confirm the provisioner exists:
+        <pre>
+kubectl get storageclass
+        </pre>
+        You should see something like:
+        <pre>
+NAME                 PROVISIONER              AGE
+local-path           rancher.io/local-path    15m
+        </pre>
+      </li>
+    </ol>
+  </div>
+
+  <div class="section">
+    <h2>Solution</h2>
+    <ol>
+      <li>
+        <b>Create the required StorageClass YAML:</b><br>
+        Save as <code>low-latency-sc.yaml</code>:
+<pre>
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: low-latency
+  annotations:
+    storageclass.kubernetes.io/is-default-class: "true"
+provisioner: rancher.io/local-path
+volumeBindingMode: WaitForFirstConsumer
+</pre>
+      </li>
+      <li>
+        <b>Apply the YAML:</b>
+        <pre>
+kubectl apply -f low-latency-sc.yaml
+        </pre>
+      </li>
+      <li>
+        <b>(Optional) Remove default annotation from old default StorageClass:</b>
+        <pre>
+kubectl patch storageclass <i>old-default</i> -p '{"metadata": {"annotations": {"storageclass.kubernetes.io/is-default-class":"false"}}}'
+        </pre>
+        <div class="note">
+          Usually not required: Setting new default automatically removes the annotation from the old default (Kubernetes >=1.19+). Check with <code>kubectl get storageclass</code> output.
+        </div>
+      </li>
+    </ol>
+  </div>
+
+  <div class="section">
+    <h2>Verification</h2>
+    <ol>
+      <li>
+        <b>Check the new StorageClass:</b>
+        <pre>
+kubectl get storageclass
+        </pre>
+        Output should show:
+        <pre>
+NAME           PROVISIONER              ...   DEFAULT
+low-latency    rancher.io/local-path    ...   Yes
+        </pre>
+      </li>
+      <li>
+        <b>Describe the StorageClass and verify <code>WaitForFirstConsumer</code>:</b>
+        <pre>
+kubectl describe storageclass low-latency
+        </pre>
+        <i>Look for both <b>provisioner: rancher.io/local-path</b> and <b>volumeBindingMode: WaitForFirstConsumer</b>.</i>
+      </li>
+      <li>
+        <b>Ensure no existing Deployments or PVCs were touched.</b>
+      </li>
+    </ol>
+    <div class="note">
+      <b>Success:</b> You have a default StorageClass named <code>low-latency</code> with <code>WaitForFirstConsumer</code>, using <code>rancher.io/local-path</code>.
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

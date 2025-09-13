@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Kubernetes CKA Cert & RBAC Prep: User, CSR, Role, Binding (Imperative + YAML)</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 2em; color: #223;}
+    h2, h3 { color: #27527d; }
+    pre, code { background: #f3f3f3; border: 1px solid #d1d1d1; border-radius: 4px; padding: 7px; }
+    .tip { background: #eef7fc; border-left: 3px solid #53aadd; padding: 1em; margin: 1.5em 0;}
+    ul { margin-left: 2em;}
+  </style>
+</head>
+<body>
+
+<h2>CKA Practice: Create User via CSR + RBAC (Imperative & YAML Commands)</h2>
+
+<b>Scenario:
+  <li>
+     Search with 'certificate' and use the 3rd link: 
+     <a href="https://kubernetes.io/docs/tasks/tls/certificate-issue-client-csr/" target="_blank">
+       https://kubernetes.io/docs/tasks/tls/certificate-issue-client-csr/
+     </a>
+   </li>
+<ul>
+   
+   <li>User: <b>john</b></li>
+   <li>Grant access to: <b>create, list, get, update, delete pods</b> in <b>development</b> namespace</li>
+   <li>Private key location: <code>/root/CKA/john.key</code></li>
+   <li>CSR location: <code>/root/CKA/john.csr</code></li>
+</ul>
+
+<hr>
+
+<h3>🔑 Step 1: Generate Key and CSR (Imperative)</h3>
+<pre>
+
+# Generate private key
+openssl genrsa -out /root/CKA/john.key 2048
+
+# Generate CSR (username in CN, group optional in O)
+openssl req -new -key /root/CKA/john.key -out /root/CKA/john.csr -subj "/CN=john/O=developer"
+</pre>
+
+<hr>
+
+<h3>📨 Step 2: Create CertificateSigningRequest YAML and Apply</h3>
+<pre>
+# Encode CSR contents
+CSR_BASE64=$(base64 < /root/CKA/john.csr | tr -d '\n')
+
+# Create john-developer-csr.yaml (edit $CSR_BASE64 below for your shell, or paste manually)
+cat &lt;&lt;EOF &gt; john-developer-csr.yaml
+apiVersion: certificates.k8s.io/v1
+kind: CertificateSigningRequest
+metadata:
+  name: john-developer
+spec:
+  request: $CSR_BASE64
+  signerName: kubernetes.io/kube-apiserver-client
+  groups:
+    - system:authenticated
+  usages:
+    - client auth
+EOF
+
+kubectl apply -f john-developer-csr.yaml
+</pre>
+<p>The documentation tab in exam environments has signerName info.</p>
+
+<hr>
+
+<h3>✔️ Step 3: Approve and Retrieve the Certificate</h3>
+<pre>
+kubectl certificate approve john-developer
+
+# Download the cert as .crt file (needed for user identity)
+kubectl get csr john-developer -o jsonpath='{.status.certificate}' | base64 -d > /root/CKA/john.crt
+</pre>
+
+<hr>
+
+<h3>☁️ Step 4 (Optional): Create Kubeconfig for john</h3>
+<pre>
+kubectl config set-credentials john \
+  --client-certificate=/root/CKA/john.crt --client-key=/root/CKA/john.key --embed-certs
+kubectl config set-context john@cluster --cluster=$(kubectl config view -o jsonpath='{.contexts[?(@.name=="$(kubectl config current-context)")].context.cluster}') --user=john --namespace=development
+kubectl config use-context john@cluster
+</pre>
+
+<hr>
+
+<h3>🛡️ Step 5: Create the <code>developer</code> Role Imperatively</h3>
+<pre>
+kubectl create namespace development
+kubectl create role developer \
+  --namespace=development \
+  --verb=create,get,list,update,delete \
+  --resource=pods
+</pre>
+
+<hr>
+
+<h3>🔗 Step 6: Bind Role to User <code>john</code> (Imperative RoleBinding)</h3>
+<pre>
+kubectl create rolebinding john-developer-binding \
+  --role=developer \
+  --user=john \
+  --namespace=development
+</pre>
+
+<hr>
+
+<h3>🧪 Step 7: Verify User Permissions</h3>
+<pre>
+kubectl auth can-i create pods --as=john -n development
+kubectl auth can-i delete pods --as=john -n development
+kubectl auth can-i get pods --as=john -n development
+</pre>
+
+<hr>
+
+<div class="tip">
+  <b>Exam Tips:</b>
+  <ul>
+    <li><b>signerName</b> (e.g., kubernetes.io/kube-apiserver-client) is <b>required</b> on modern clusters/CKA.</li>
+    <li>Always <b>base64-encode the raw CSR file</b> (no newlines).</li>
+    <li>RoleBinding <code>--user=john</code> must match the <code>CN</code> from the CSR.</li>
+    <li>Namespace Role/RoleBinding needed (not ClusterRole!) if question says "in development namespace".</li>
+    <li>Check docs for usage: client auth, not server auth, for user certs.</li>
+    <li>Try <code>kubectl describe rolebinding ... -n development</code> for troubleshooting.</li>
+  </ul>
+</div>
+
+</body>
+</html>

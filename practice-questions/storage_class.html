@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>StorageClass Default Annotation Patch and Verification</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 900px; margin: 20px auto; color: #2c3e50; }
+  h1, h2, h3 { color: #2c3e50; }
+  pre { background: #f4f4f4; border: 1px solid #ddd; padding: 12px; overflow-x: auto; }
+  code { font-family: monospace; }
+  ul { padding-left: 20px; }
+</style>
+</head>
+<body>
+
+<section style="margin:38px 0 28px 0; padding:28px; background:#f8fbfa; border-radius:10px; box-shadow:0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color:#2066af; font-size:1.18em; margin-bottom:18px;">Practice Task: PV, PVC, and Deployment Without StorageClass</h2>
+  <ol style="font-size:1.09em; line-height:1.8;">
+    <li>
+      Create a PersistentVolume named <code>safari-pv</code> (2Gi, <b>ReadWriteOnce</b>, hostPath <code>/Volumes/Data</code>, no <code>storageClassName</code>).
+    </li>
+    <li>
+      Create a PersistentVolumeClaim in Namespace <code>project-tiger</code> named <code>safari-pvc</code> (2Gi, <b>ReadWriteOnce</b>, no <code>storageClassName</code>).
+    </li>
+    <li>
+      Ensure the PVC binds to the PV.
+    </li>
+    <li>
+      Create a Deployment <code>safari</code> in <code>project-tiger</code> which mounts the volume at <code>/tmp/safari-data</code>. Pods should use <code>httpd:2.4.41-alpine</code>.
+    </li>
+  </ol>
+  <hr style="margin:22px 0 15px 0;">
+  <details>
+    <summary style="font-size:1.07em;cursor:pointer;color:#2066af;"><strong>Show Solution</strong></summary>
+    <div style="margin-top:15px;">
+      <ol style="line-height:1.7;">
+        <li>
+          <b>PersistentVolume:</b>
+          <pre>
+kind: PersistentVolume
+apiVersion: v1
+metadata:
+  name: safari-pv
+spec:
+  capacity:
+    storage: 2Gi
+  accessModes:
+    - ReadWriteOnce
+  hostPath:
+    path: "/Volumes/Data"
+# No storageClassName field present
+          </pre>
+          <pre>kubectl apply -f 6_pv.yaml</pre>
+        </li>
+        <li>
+          <b>PersistentVolumeClaim:</b>
+          <pre>
+kind: PersistentVolumeClaim
+apiVersion: v1
+metadata:
+  name: safari-pvc
+  namespace: project-tiger
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+# No storageClassName field present
+          </pre>
+          <pre>kubectl apply -f 6_pvc.yaml</pre>
+        </li>
+        <li>
+          <b>Check Binding:</b>
+          <pre>kubectl -n project-tiger get pv,pvc</pre>
+        </li>
+        <li>
+          <b>Deployment which mounts the PVC:</b>
+          <pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: safari
+  namespace: project-tiger
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: safari
+  template:
+    metadata:
+      labels:
+        app: safari
+    spec:
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: safari-pvc
+      containers:
+      - name: container
+        image: httpd:2.4.41-alpine
+        volumeMounts:
+        - name: data
+          mountPath: /tmp/safari-data
+          </pre>
+          <pre>kubectl apply -f 6_dep.yaml</pre>
+        </li>
+        <li>
+          <b>Validate the Mount:</b>
+          <pre>kubectl -n project-tiger describe pod $(kubectl -n project-tiger get pod -l app=safari -o name | cut -d/ -f2) | grep -A2 Mounts:</pre>
+        </li>
+      </ol>
+      <div style="background:#fffbdd; padding:12px 14px; border-radius:6px; margin-top:16px; font-size:1em; color:#655400;">
+        <strong>Note:</strong> No <code>storageClassName</code> means the PV and PVC bind directly due to matching size/mode and lack of pre-provisioning. This is a classic static volume scenario.
+      </div>
+    </div>
+  </details>
+</section>  
+
+<h1>StorageClass Default Annotation Patch and Verification Tasks</h1>
+
+<h2>Task 1: Identify Which StorageClass Is Currently Set as Default</h2>
+<p>Run a command to identify the StorageClass marked as default via the <code>storageclass.kubernetes.io/is-default-class</code> annotation.</p>
+
+<h3>Recommended commands:</h3>
+
+<h4>Method 1: Using kubectl with JSONPath</h4>
+<pre><code>kubectl get storageclass -o jsonpath='{range .items[?(@.metadata.annotations.storageclass\.kubernetes\.io/is-default-class=="true")]}{.metadata.name}{"\n"}{end}'</code></pre>
+<p><em>Example output:</em></p>
+<pre><code>low-latency</code></pre>
+
+<h4>Method 2: Using kubectl with custom-columns</h4>
+<pre><code>kubectl get storageclass -o custom-columns=NAME:.metadata.name,DEFAULT:.metadata.annotations.storageclass\.kubernetes\.io/is-default-class</code></pre>
+<p><em>Example output:</em></p>
+<pre><code>NAME          DEFAULT
+low-latency   true
+standard      false
+</code></pre>
+
+<h4>Method 3: Using grep (works but less preferred)</h4>
+<pre><code>kubectl get storageclass -o yaml | grep 'storageclass.kubernetes.io/is-default-class: "true"' -A 3</code></pre>
+
+---
+
+<h2>Task 2: Patch a StorageClass to Change the Default Annotation</h2>
+<p>Use <code>kubectl patch</code> to change or add <code>storageclass.kubernetes.io/is-default-class</code> annotation value to <code>true</code> or <code>false</code>.</p>
+
+<h3>Important notes:</h3>
+<ul>
+  <li>When patching an annotation key with slashes (<code>/</code>), escape the slash as <code>~1</code> in JSON Patch paths.</li>
+  <li>Use single quotes around JSON patch payloads to avoid shell quoting issues.</li>
+  <li>You can use <strong>strategic merge patch</strong> or <strong>json patch</strong> depending on your use case.</li>
+</ul>
+
+<h3>Example JSON Patch command to add or replace the default annotation:</h3>
+
+<pre><code>kubectl patch storageclass low-latency --type=json -p='[{"op":"replace","path":"/metadata/annotations/storageclass.kubernetes.io~1is-default-class","value":"false"}]'</code></pre>
+
+<p>If the annotation doesn't exist yet, use <code>op: "add"</code> instead of <code>replace</code>:</p>
+
+<pre><code>kubectl patch storageclass low-latency --type=json -p='[{"op":"add","path":"/metadata/annotations/storageclass.kubernetes.io~1is-default-class","value":"true"}]'</code></pre>
+
+<h3>Example strategic merge patch (for reference):</h3>
+
+<pre><code>kubectl patch storageclass low-latency -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'</code></pre>
+
+---
+
+<h2>Summary and Tips</h2>
+<ul>
+  <li>Use <code>kubectl get storageclass</code> with JSONPath or custom-columns for clear, scriptable output.</li>
+  <li>Escape slashes as <code>~1</code> in JSON Patch paths.</li>
+  <li>Prefer using strategic merge patch for simple annotation changes, as it handles missing fields gracefully.</li>
+  <li>Use JSON Patch for very precise or conditional patch operations.</li>
+</ul

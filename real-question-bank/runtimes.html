@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CKA: Prepare System with cri-dockerd and sysctl (Official Workflow)</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 40px; background: #f9f9f9; }
+    h1 { color: #2962FF; }
+    a { color: #1a60be; word-break: break-all; }
+    .section-title { margin-top: 22px; color: #1976d2; }
+    .question-block { background: #fff; border-radius: 6px; box-shadow: 0 2px 6px #ececec; padding: 24px; margin-bottom: 32px; }
+    pre { background: #f3f3f3; padding: 10px; border-radius: 4px; overflow-x: auto; }
+    code { font-family: Consolas, Monaco, monospace; }
+    ul, ol { margin-top: 10px; }
+    table { border-collapse: collapse; margin-top: 15px; }
+    th, td { border: 1px solid #d0d0d0; padding: 8px; text-align: left; }
+    th { background: #f0f6ff; }
+  </style>
+</head>
+<body>
+  <h1>CKA: Prepare Linux System for Kubernetes with cri-dockerd and sysctl</h1>
+
+  <div class="question-block">
+    <div class="section-title">Question</div>
+    <div>
+      Prepare a Linux system for Kubernetes. Docker is already installed, but you must configure it for kubeadm with cri-dockerd and required sysctl parameters.<br><br>
+      <b>Tasks:</b>
+      <ul>
+        <li>Set up <b>cri-dockerd</b>:
+          <ul>
+            <li>Install the Debian package: <code>~/cri-dockerd_0.3.9.3-0.ubuntu-jammy_amd64.deb</code> (with <b>dpkg</b>)</li>
+            <li>Enable and start the cri-docker service</li>
+          </ul>
+        </li>
+        <li>Configure these sysctl settings (in a config file):
+          <ul>
+            <li><code>net.bridge.bridge-nf-call-iptables=1</code></li>
+            <li><code>net.ipv6.conf.all.forwarding=1</code></li>
+            <li><code>net.ipv4.ip_forward=1</code></li>
+            <li><code>net.netfilter.nf_conntrack_max=131072</code></li>
+          </ul>
+        </li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title">Preparation</div>
+    <ol>
+      <li>
+        Ensure Ubuntu 22.04 “jammy” (or similar) with sudo and <b>Docker already installed</b>:<br>
+        <code>docker --version</code><br>
+        <code>systemctl status docker</code>
+      </li>
+      <li>
+        Download cri-dockerd (if needed):<br>
+        <code>wget https://github.com/Mirantis/cri-dockerd/releases/download/v0.3.20/cri-dockerd_0.3.20.3-0.debian-bookworm_amd64.deb</code>
+      </li>
+      <li>
+        Reference for sysctl config and runtimes:
+        <ul>
+          <li><a href="https://kubernetes.io/docs/setup/production-environment/container-runtimes/">Kubernetes Container Runtimes: Official Guide</a></li>
+          <li><a href="https://kubernetes.io/docs/tasks/administer-cluster/sysctl-cluster/">Using sysctls in Kubernetes Cluster</a></li>
+        </ul>
+      </li>
+    </ol>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title">Solution</div>
+    <ol>
+      <li>
+        <b>Install cri-dockerd:</b>
+        <pre><code>sudo dpkg -i ~/cri-dockerd_0.3.9.3-0.ubuntu-jammy_amd64.deb</code></pre>
+      </li>
+      <li>
+        <b>Enable and start cri-dockerd service:</b>
+        <pre><code>sudo systemctl enable cri-docker.service
+sudo systemctl start cri-docker.service
+sudo systemctl status cri-docker.service</code></pre>
+      </li>
+      <li>
+        <b>Configure sysctl parameters in the configuration file:</b><br>
+        Create (or edit) <code>/etc/sysctl.d/k8s.conf</code>:
+        <pre><code>net.bridge.bridge-nf-call-iptables = 1
+net.ipv6.conf.all.forwarding = 1
+net.ipv4.ip_forward = 1
+net.netfilter.nf_conntrack_max = 131072
+        </code></pre>
+        Apply with:
+        <pre><code>sudo sysctl --system</code></pre>
+      </li>
+      <li>
+        <b>Confirm both Docker and cri-dockerd services are running:</b>
+        <pre><code>sudo systemctl status docker cri-docker.service</code></pre>
+      </li>
+    </ol>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title">Verification</div>
+    <ol>
+      <li>
+        Validate <b>cri-dockerd</b> is running:
+        <pre><code>systemctl status cri-docker.service</code></pre>
+      </li>
+      <li>
+        Check sysctl parameters (<b>must match expected values</b>):
+        <pre><code>sysctl net.bridge.bridge-nf-call-iptables
+sysctl net.ipv6.conf.all.forwarding
+sysctl net.ipv4.ip_forward
+sysctl net.netfilter.nf_conntrack_max
+        </code></pre>
+        Output should be:
+        <pre><code>net.bridge.bridge-nf-call-iptables = 1
+net.ipv6.conf.all.forwarding = 1
+net.ipv4.ip_forward = 1
+net.netfilter.nf_conntrack_max = 131072
+        </code></pre>
+      </li>
+      <li>
+        Confirm Docker is running and working:
+        <pre><code>docker --version
+systemctl status docker</code></pre>
+      </li>
+      <li>
+        System should now be ready for kubeadm initialization and Kubernetes usage.
+      </li>
+    </ol>
+  </div>
+
+</body>
+</html>

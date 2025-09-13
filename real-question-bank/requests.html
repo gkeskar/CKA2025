@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>CKA – WordPress Resource Requests (Setup & Solution)</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 40px; background: #f9f9f9; }
+    h1 { color: #2962FF; }
+    .section-title { margin-top: 22px; color: #1976d2; }
+    .question-block { background: #fff; border-radius: 6px; box-shadow: 0 2px 6px #ececec; padding: 24px; margin-bottom: 32px; }
+    pre { background: #f3f3f3; padding: 12px; border-radius: 4px; overflow-x: auto; }
+    code { font-family: Consolas, Monaco, monospace; }
+    ul, ol { margin-top: 10px; }
+  </style>
+</head>
+<body>
+  <h1>CKA – WordPress Resource Requests (Preparation & Solution)</h1>
+  <div class="question-block">
+    <div class="section-title"><strong>Question</strong></div>
+    <div>
+      A WordPress application with <b>3 replicas</b> in the <code>relative-fawn</code> namespace consists of:<br>
+      <b>cpu 1</b> <b>memory 2015360ki</b><br><br>
+      Adjust all Pod resource requests as follows:<br>
+      <ul>
+        <li>Divide node resources evenly across all 3 pods.</li>
+        <li>Give each Pod a fair share of CPU and memory.</li>
+        <li>Add enough overhead to keep the node stable.</li>
+        <li>Use the exact same requests for both containers and init containers.</li>
+        <li>You are not required to change any resource limits.</li>
+      </ul>
+      <i>
+        You may temporarily scale the WordPress Deployment to 0 replicas while updating the resource requests.
+      </i>
+      <br>
+      <b>After updates, confirm:</b>
+      <ul>
+        <li>WordPress keeps 3 replicas.</li>
+        <li>All Pods are running and ready.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title"><strong>Preparation</strong></div>
+    <ol>
+      <li>
+        Create the Namespace manifest:
+        <pre><code># namespace.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: relative-fawn
+        </code></pre>
+        Apply with:<br>
+        <code>kubectl apply -f namespace.yaml</code>
+      </li>
+      <li>
+        Create the WordPress Deployment manifest:
+        <pre><code># wordpress-deployment.yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wordpress
+  namespace: relative-fawn
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: wordpress
+  template:
+    metadata:
+      labels:
+        app: wordpress
+    spec:
+      initContainers:
+        - name: init-dummy
+          image: busybox
+          command: ["sh", "-c", "echo Init done!; sleep 2"]
+          # Add resource requests here in the solution step
+      containers:
+        - name: wordpress
+          image: wordpress:latest
+          ports:
+            - containerPort: 80
+          env:
+            - name: WORDPRESS_DB_HOST
+              value: "example-mysql"
+          # Add resource requests here in the solution step
+        </code></pre>
+        Apply with:<br>
+        <code>kubectl apply -f wordpress-deployment.yaml</code>
+      </li>
+      <li>
+        Confirm resources exist:<br>
+        <code>kubectl -n relative-fawn get deploy</code><br>
+        <code>kubectl -n relative-fawn get pods</code>
+      </li>
+    </ol>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title"><strong>Solution</strong></div>
+    <ol>
+      <li>
+        <b>Calculate resource allocation using bc calculator:</b><br>
+        <b>CPU Calculation (Allocatable * 90% / Number of Pods with 10% overhead):</b>
+        <pre><code># Calculate CPU per pod: 1 CPU * 90% / 3 pods
+echo "1 * 0.9 / 3" | bc -l
+# Result: 0.300000000000000000000
+
+# Round to reasonable precision
+echo "scale=3; 1 * 0.9 / 3" | bc -l
+# Result: 0.300</code></pre>
+        
+        <b>Memory Calculation (Allocatable * 90% / Number of Pods with 10% overhead):</b>
+        <pre><code># Calculate memory per pod: 2015360Ki * 90% / 3 pods
+echo "2015360 * 0.9 / 3" | bc -l
+# Result: 604608.000000000000000000
+
+# Convert to whole number
+echo "scale=0; 2015360 * 0.9 / 3" | bc -l
+# Result: 604608</code></pre>
+
+        <b>Example with different resources (4 CPU, 2Gi memory, 600m limits):</b>
+        <pre><code># For 4 CPU with 600m limits - use 80% of limit (480m)
+echo "0.6 * 0.8" | bc -l
+# Result: 0.480000000000000000000
+
+# For 2Gi memory (2097152Ki) * 90% / 3 pods
+echo "2097152 * 0.9 / 3" | bc -l
+# Result: 628645.600000000000000000</code></pre>
+      </li>
+      <li>
+        <b>Optionally scale to 0 replicas while editing:</b><br>
+        <code>kubectl -n relative-fawn scale deploy wordpress --replicas=0</code>
+      </li>
+      <li>
+        <b>Edit the deployment to set calculated resource requests for ALL containers and init containers:</b><br>
+        <code>kubectl -n relative-fawn edit deploy wordpress</code><br>
+        In each <b>containers</b> and <b>initContainers</b> section, set:<br>
+        <pre><code>resources:
+  requests:
+    cpu: "300m"        # 0.3 CPU calculated above
+    memory: "604608Ki" # Memory calculated above
+        </code></pre>
+        <i>Note: Allocatable already considers system pods. Our calculation uses 90% of allocatable resources with 10% overhead for stability.</i>
+      </li>
+      <li>
+        <b>Scale back to 3 replicas:</b><br>
+        <code>kubectl -n relative-fawn scale deploy wordpress --replicas=3</code>
+      </li>
+    </ol>
+  </div>
+
+  <div class="question-block">
+    <div class="section-title"><strong>Verification</strong></div>
+    <ol>
+      <li>
+        Confirm 3 replicas are present with all pods running and ready:<br>
+        <code>kubectl -n relative-fawn get deploy wordpress</code><br>
+        <code>kubectl -n relative-fawn get pods -l app=wordpress</code>
+      </li>
+      <li>
+        Describe a pod and check resource requests for all containers and init containers:<br>
+        <code>kubectl -n relative-fawn describe pod &lt;pod-name&gt;</code><br>
+        Should show:
+        <pre><code>Requests:
+  cpu: 300m         # 0.3 CPU per pod
+  memory: 604608Ki  # Memory per pod
+        </code></pre>
+      </li>
+      <li>
+        All pods should be Running and Ready.<br>
+      </li>
+    </ol>
+  </div>
+</body>
+</html>

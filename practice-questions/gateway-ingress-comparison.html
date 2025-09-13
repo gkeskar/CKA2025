@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kubernetes Ingress & Gateway API Practice Guide (with TLS)</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 2em; background: #fcfcfc; color: #222; line-height: 1.75;}
+    h1,h2,h3 { color: #003366; }
+    pre, code { background: #f3f3f3; color: #212121; font-family: 'Fira Mono', 'Consolas', monospace; }
+    pre { padding: 10px 14px; border-radius: 5px; margin-bottom: 1em; border: 1px solid #e4e4e4; white-space: pre-wrap;}
+    .compare { display: flex; gap: 40px; }
+    .compare > div { flex: 1; }
+    .compare h4 { margin-bottom: 0.5em; margin-top: 0;}
+    .tip { background: #eef7fc; border-left: 3px solid #53aadd; padding: 1em; margin: 1.5em 0;}
+    ul { margin-left: 2em; }
+  </style>
+</head>
+<body>
+
+<h1>Kubernetes Ingress & Gateway API (HTTPRoute) All-in-One Practice Guide (with TLS) 🔒</h1>
+<p>Step-by-step hands-on for CKA, migration, and practical Kubernetes traffic management with full TLS coverage. Includes all YAML, imperative commands, and real TLS cert creation for <b>Ingress</b> and <b>HTTPRoute</b>.</p>
+
+<h2>🚦 Prerequisites</h2>
+<ul>
+  <li><b>Deploy services for both <code>web</code> and <code>blog</code> apps:</b>
+<pre>
+kubectl create deployment web --image=nginx --dry-run=client -o yaml | kubectl apply -f -
+kubectl expose deployment web --port=80 --target-port=80 --dry-run=client -o yaml | kubectl apply -f -
+kubectl create deployment blog --image=nginx --dry-run=client -o yaml | kubectl apply -f -
+kubectl expose deployment blog --port=80 --target-port=80 --dry-run=client -o yaml | kubectl apply -f -
+</pre>
+  </li>
+  <li><b>[TLS] Create a self-signed certificate and Kubernetes secret for your hostname:</b>
+<pre>
+# Generate key/cert (100% CLI!)
+openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout web-tls.key -out web-tls.crt -subj "/CN=my.demo.local"
+# Create the secret for Ingress/Gateway use (secret name: 'web-tls')
+kubectl create secret tls web-tls --cert=web-tls.crt --key=web-tls.key
+</pre>
+  </li>
+  <li><b>If using Gateway API, install CRDs:</b>
+<pre>
+kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.1.0/standard-install.yaml
+</pre>
+  </li>
+  <li><b>If needed, create a Gateway for HTTPRoute use:</b>
+<pre>
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: Gateway
+metadata:
+  name: web-gateway
+  namespace: default
+spec:
+  gatewayClassName: nginx-class
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: "my.demo.local"
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: web-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+</pre>
+  <b>Apply:</b>
+<pre>
+kubectl apply -f web-gateway.yaml
+</pre>
+  </li>
+</ul>
+<hr>
+
+<h2>📗 Example 1: One path, one backend, with TLS</h2>
+<div class="compare">
+  <div>
+    <h4>Ingress (with TLS)</h4>
+    <pre>
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web
+spec:
+  tls:
+    - hosts:
+        - my.demo.local
+      secretName: web-tls
+  rules:
+    - host: my.demo.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
+    </pre>
+    <b>Imperative:</b>
+    <pre>
+kubectl create ingress web \
+  --rule="my.demo.local/*=web:80,tls-secret=web-tls"
+    </pre>
+  </div>
+  <div>
+    <h4>HTTPRoute (with Gateway TLS)</h4>
+    <pre>
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: HTTPRoute
+metadata:
+  name: web-httproute
+spec:
+  parentRefs:
+    - name: web-gateway
+  hostnames:
+    - my.demo.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web
+          port: 80
+    </pre>
+    <i>Note: TLS secret <b>not</b> referenced in HTTPRoute. It's configured in the Gateway <code>certificateRefs</code>.</i>
+  </div>
+</div>
+<hr>
+
+<h2>📙 Example 2: Multiple paths, multiple backends, still with TLS</h2>
+<div class="compare">
+  <div>
+    <h4>Ingress</h4>
+    <pre>
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: multi
+spec:
+  tls:
+    - hosts:
+        - my.demo.local
+      secretName: web-tls
+  rules:
+    - host: my.demo.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web
+                port:
+                  number: 80
+          - path: /blog
+            pathType: Prefix
+            backend:
+              service:
+                name: blog
+                port:
+                  number: 80
+    </pre>
+    <b>Imperative:</b>
+    <pre>
+kubectl create ingress multi \
+  --rule="my.demo.local/*=web:80,/blog=blog:80,tls-secret=web-tls"
+    </pre>
+  </div>
+  <div>
+    <h4>HTTPRoute (multiple rules, for same HTTPS Gateway)</h4>
+    <pre>
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: HTTPRoute
+metadata:
+  name: multi-httproute
+spec:
+  parentRefs:
+    - name: web-gateway
+  hostnames:
+    - my.demo.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web
+          port: 80
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /blog
+      backendRefs:
+        - name: blog
+          port: 80
+    </pre>
+  </div>
+</div>
+<hr>
+
+<h2>📘 Example 3: (HTTPRoute only) with method, header, and weight (advanced, with TLS)</h2>
+<div class="compare">
+  <div>
+    <h4>HTTPRoute (advanced routing)</h4>
+    <pre>
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: HTTPRoute
+metadata:
+  name: advanced-httproute
+spec:
+  parentRefs:
+    - name: web-gateway
+  hostnames:
+    - my.demo.local
+  rules:
+    # Weighted split: 80% web, 20% blog
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web
+          port: 80
+          weight: 80
+        - name: blog
+          port: 80
+          weight: 20
+    # POST on /special, header X-User-Type=admin
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /special
+          method: POST
+          headers:
+            - type: Exact
+              name: X-User-Type
+              value: admin
+      backendRefs:
+        - name: web
+          port: 80
+    </pre>
+    <b>TLS still handled in the Gateway!</b>
+  </div>
+</div>
+
+<hr>
+<h2>� Example 4: Traffic Splitting Between Service Versions (HTTPRoute)</h2>
+<p><b>Task:</b> Configure the web-route to split traffic between web-service and web-service-v2. The configuration should ensure that 80% of the traffic is routed to web-service and 20% is routed to web-service-v2.</p>
+<div class="compare">
+  <div>
+    <h4>HTTPRoute: Traffic Splitting (80/20)</h4>
+    <pre>
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web-route
+  namespace: default
+spec:
+  parentRefs:
+    - name: web-gateway
+      namespace: default
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web-service
+          port: 80
+          weight: 80
+        - name: web-service-v2
+          port: 80
+          weight: 20
+    </pre>
+    <b>Imperative creation:</b>
+    <pre>
+kubectl create -n default -f - &lt;&lt;EOF
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web-route
+  namespace: default
+spec:
+  parentRefs:
+    - name: web-gateway
+      namespace: default
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web-service
+          port: 80
+          weight: 80
+        - name: web-service-v2
+          port: 80
+          weight: 20
+EOF
+    </pre>
+    <i><b>Note:</b> This assumes web-gateway, web-service, and web-service-v2 have already been created and are available on the cluster.</i>
+  </div>
+</div>
+
+<hr>
+<h2>�📕 Example 5: HTTP to HTTPS Redirect (Gateway + HTTPRoute)</h2>
+<div class="compare">
+  <div>
+    <h4>Gateway: HTTP & HTTPS listeners</h4>
+    <pre>
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: Gateway
+metadata:
+  name: web-gateway
+spec:
+  gatewayClassName: nginx-class
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: my.demo.local
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: my.demo.local
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: web-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+    </pre>
+  </div>
+  <div>
+    <h4>HTTPRoute: HTTP to HTTPS redirect</h4>
+    <pre>
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: HTTPRoute
+metadata:
+  name: http-redirect-route
+spec:
+  parentRefs:
+    - name: web-gateway
+      sectionName: http
+  hostnames:
+    - my.demo.local
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+    </pre>
+  </div>
+</div>
+<hr>
+
+<h2>📘 Example 6: Request and Response Header Modification (Gateway API Only)</h2>
+<p><b>Ingress:</b> Not supported; only possible through controller-specific annotations.</p>
+<div class="compare">
+  <div>
+    <h4>HTTPRoute: Header modifier filters</h4>
+    <pre>
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: HTTPRoute
+metadata:
+  name: web-headers-route
+spec:
+  parentRefs:
+    - name: web-gateway
+  hostnames:
+    - my.demo.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            add:
+              - name: X-Added-Request-Header
+                value: demo
+            set:
+              - name: X-Overwrite-Request
+                value: overwrite-value
+            remove:
+              - X-Remove-Me
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            add:
+              - name: X-Added-Response-Header
+                value: hello
+            remove:
+              - X-Remove-Response
+      backendRefs:
+        - name: web
+          port: 80
+    </pre>
+    <i>Note: filter support depends on your Gateway controller!</i>
+  </div>
+</div>
+
+<hr>
+
+
+<h2>💡 Tips for Practice & Exam</h2>
+<ul>
+  <li>Always create a TLS secret before referencing it in Ingress or Gateway.</li>
+  <li>In Gateway API, the Gateway resource handles TLS, not the HTTPRoute!</li>
+  <li>Imperative Ingress is only good for simple rules and single secrets; all real-world and exam scenarios should use YAML.</li>
+  <li>Test TLS by curl with <code>-k</code> (insecure) or import your CA for validation.</li>
+  <li>For deeper Gateway features, see <a href="https://gateway-api.sigs.k8s.io/guides/migrating-from-ingress/">Gateway API Migration Guide</a></li>
+</ul>
+<div class="tip"><b>Pro tip:</b> After every change, run <code>kubectl get ingress,httproute,gateway,secrets</code> and <code>kubectl describe ...</code> to check all the details and debug fast during the exam!</div>
+
+</body>
+</html>

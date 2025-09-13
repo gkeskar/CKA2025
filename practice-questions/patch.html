@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Kubernetes kubectl patch Command Guide with nginx Deployment</title>
+<style>
+  body { font-family: Arial, sans-serif; line-height: 1.6; margin: 20px; max-width: 900px; }
+  h1, h2, h3 { color: #2c3e50; }
+  pre { background: #f4f4f4; border: 1px solid #ddd; padding: 12px; overflow-x: auto; }
+  code { font-family: monospace; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 20px; }
+  th, td { border: 1px solid #ddd; padding: 8px; text-align: left; }
+  th { background-color: #3498db; color: white; }
+  .tip { background-color: #e7f3fe; border-left: 6px solid #3498db; padding: 10px; margin: 20px 0; }
+</style>
+</head>
+<body>
+
+<h1>Kubernetes <code>kubectl patch</code> Command Practice Guide with nginx Deployment</h1>
+<p>Includes <strong>Strategic Merge Patch</strong> and <strong>JSON Patch</strong> methods side by side for practicing patching tasks efficiently.</p>
+
+<h2>1. Pre-steps: Create an nginx Deployment</h2>
+<pre><code>kubectl create deployment nginx --image=nginx
+kubectl scale deployment nginx --replicas=2
+kubectl get deployment nginx
+kubectl get pods -l app=nginx
+</code></pre>
+
+<h2>2. Patch Types Overview</h2>
+<ul>
+  <li><strong>Strategic Merge Patch</strong> (default): Kubernetes-aware, merges fields intelligently.</li>
+  <li><strong>JSON Patch</strong> (RFC 6902): Precise operations like add/remove/replace using JSON array syntax.</li>
+  <li><strong>JSON Merge Patch</strong>: General JSON merge, less schema-aware; less suited for complex arrays manipulations.</li>
+</ul>
+<p>You can specify patch type with: <code>--type=strategic</code> | <code>--type=json</code> | <code>--type=merge</code></p>
+
+<h2>3. Tasks with Both Patch Methods</h2>
+
+<h3>3.1 Change number of replicas</h3>
+<strong>Strategic Merge Patch (default):</strong>
+<pre><code>kubectl patch deployment nginx -p '{"spec":{"replicas":3}}'</code></pre>
+
+<strong>JSON Patch:</strong>
+<pre><code>kubectl patch deployment nginx --type=json -p='[{"op":"replace","path":"/spec/replicas","value":3}]'</code></pre>
+
+<h3>3.2 Change container image</h3>
+<strong>Strategic Merge Patch:</strong>
+<pre><code>kubectl patch deployment nginx -p '{"spec":{"template":{"spec":{"containers":[{"name":"nginx","image":"nginx:1.21"}]}}}}'</code></pre>
+
+<strong>JSON Patch:</strong>
+<pre><code>kubectl patch deployment nginx --type=json -p='[{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"nginx:1.21"}]'</code></pre>
+
+<h3>3.3 Change container port</h3>
+<h3> Add <code>containerPort</code> using JSON Patch (if missing)</h3>
+<p>
+  If your <code>nginx</code> deployment's container spec does not specify any <code>ports</code> yet, add a <code>containerPort</code> (e.g., <code>80</code>) with this JSON Patch:
+</p>
+<pre><code>kubectl patch deployment nginx --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/ports","value":[{"containerPort":80}]}]'
+</code></pre>
+<p><strong>Explanation:</strong></p>
+<ul>
+  <li><code>op: "add"</code> — Adds the new field if missing.</li>
+  <li><code>path: "/spec/template/spec/containers/0/ports"</code> — The location of the <code>ports</code> array in the first container.</li>
+  <li><code>value: [{"containerPort":80}]</code> — Adds an array with a single <code>containerPort: 80</code> entry.</li>
+</ul>
+<p>
+  After running this patch, your container spec will have:
+</p>
+<pre><code>
+containers:
+  - name: nginx
+    image: nginx:latest
+    ports:
+      - containerPort: 80
+</code></pre>
+<hr>
+<strong>Strategic Merge Patch:</strong>
+<pre><code>kubectl patch deployment nginx -p '{"spec":{"template":{"spec":{"containers":[{"name":"nginx","ports":[{"containerPort":8080}]}]}}}}'</code></pre>
+<p><em>Note:</em> This replaces the entire <code>ports</code> array.</p>
+
+<strong>JSON Patch (replace first port):</strong>
+<pre><code>kubectl patch deployment nginx --type=json -p='[{"op":"replace","path":"/spec/template/spec/containers/0/ports/0/containerPort","value":8080}]'</code></pre>
+
+<strong>JSON Patch (add port entry if none exists):</strong>
+<pre><code>kubectl patch deployment nginx --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/ports/-","value":{"containerPort":8080}}]'</code></pre>
+
+<h3>3.4 Add environment variable (overwrites existing env)</h3>
+<strong>Strategic Merge Patch:</strong>
+<pre><code>kubectl patch deployment nginx -p '{"spec":{"template":{"spec":{"containers":[{"name":"nginx","env":[{"name":"ENV","value":"prod"}]}]}}}}'</code></pre>
+<p><em>Warning:</em> Overwrites the entire <code>env</code> array.</p>
+
+<strong>JSON Patch (append env var, safer):</strong>
+<pre><code>kubectl patch deployment nginx --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/env/-","value":{"name":"ENV","value":"prod"}}]'</code></pre>
+
+<h3>3.5 Remove environment variable by index</h3>
+<p><strong>Only JSON Patch method available:</strong></p>
+<pre><code>kubectl patch deployment nginx --type=json -p='[{"op":"remove","path":"/spec/template/spec/containers/0/env/0"}]'</code></pre>
+
+<h3>3.6 Update resource limits (add or change CPU limit)</h3>
+<strong>Strategic Merge Patch:</strong>
+<pre><code>kubectl patch deployment nginx -p '{"spec":{"template":{"spec":{"containers":[{"name":"nginx","resources":{"limits":{"cpu":"500m"}}}]}}}}'</code></pre>
+
+<strong>JSON Patch:</strong>
+<pre><code>kubectl patch deployment nginx --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/resources/limits/cpu","value":"500m"}]'</code></pre>
+
+<h3>3.7 Add label to deployment metadata</h3>
+<strong>Strategic Merge Patch:</strong>
+<pre><code>kubectl patch deployment nginx -p '{"metadata":{"labels":{"patch-label":"true"}}}'</code></pre>
+
+<strong>JSON Patch:</strong>
+<pre><code>kubectl patch deployment nginx --type=json -p='[{"op":"add","path":"/metadata/labels/patch-label","value":"true"}]'</code></pre>
+
+<h2>4. Common Pitfall: JSON Patch Add on Missing Parent Objects</h2>
+<p>If you try to add a nested field (e.g., <code>resources.requests.cpu</code>) using JSON Patch <code>add</code>, it will fail if intermediate keys <code>resources</code> or <code>requests</code> don't exist.</p>
+
+<p><strong>Example problematic command:</strong></p>
+<pre><code>kubectl patch deployment nginx --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/resources/requests/cpu","value":"200m"}]'</code></pre>
+
+<p>This errors out if <code>resources</code> or <code>requests</code> are not yet present.</p>
+
+<p><strong>Solutions:</strong></p>
+<ol>
+  <li><strong>Use Strategic Merge Patch</strong> which creates missing objects automatically:
+    <pre><code>kubectl patch deployment nginx -p '{"spec":{"template":{"spec":{"containers":[{"name":"nginx","resources":{"requests":{"cpu":"200m"}}}]}}}}'</code></pre>
+  </li>
+  <li><strong>Or use multiple JSON Patch steps to create missing parents:</strong>
+    <pre><code>kubectl patch deployment nginx --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/resources","value":{}}]'</code></pre>
+    <pre><code>kubectl patch deployment nginx --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/resources/requests","value":{}}]'</code></pre>
+    <pre><code>kubectl patch deployment nginx --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/0/resources/requests/cpu","value":"200m"}]'</code></pre>
+  </li>
+</ol>
+
+<h2>5. Tips for Fast and Accurate Patching in Exams</h2>
+<ul>
+  <li>Default patch type is <code>strategic</code> — specify <code>--type=json</code> only when needed for array ops.</li>
+  <li>Use single quotes <code>'...'</code> around patch payload to avoid shell escaping issues.</li>
+  <li>Verify container names and indices before patching, e.g.:
+    <pre><code>kubectl get deployment nginx -o jsonpath='{.spec.template.spec.containers[*].name}'</code></pre>
+  </li>
+  <li>For appending to lists, prefer JSON Patch with <code>op: add</code> and path suffix <code>/-</code>.</li>
+  <li>Verify patches with <code>kubectl get deployment nginx -o yaml</code> or <code>kubectl describe deployment nginx</code>.</li>
+  <li>Use <code>kubectl rollout status deployment/nginx</code> to confirm updates roll out successfully.</li>
+  <li>Practice common patches to improve speed and familiarity

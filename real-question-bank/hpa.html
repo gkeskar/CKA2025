@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>HPA for apache-server: Full Practice Setup</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #f7fafc; color: #222a32; margin: 40px;}
+    .container { max-width: 900px; background: #fff; padding: 2.5em 3em; border-radius: 10px; margin: auto; box-shadow: 0 3px 18px #0003;}
+    h1 { color: #e67b00; }
+    h2 { color: #124488; margin-top: 2em;}
+    code, pre { background: #f4f8fe; border-radius: 3px; color: #174272;}
+    pre { padding: 12px; overflow-x: auto; }
+    ul, ol { margin-left: 2em; }
+    .note { background: #fffdaa; padding: .65em 1.2em; border-left: 5px solid #e3b007; margin: 1em 0;}
+    .good { background: #e9ffe4; color: #027911; border-left: 5px solid #3ba337; }
+    .important { color: #a02d2f; font-weight: bold;}
+    .section { margin-bottom: 2.5em;}
+  </style>
+</head>
+<body>
+<div class="container">
+
+  <h1>HPA Practice: apache-server in autoscale Namespace</h1>
+
+  <div class="section">
+    <h2>Question</h2>
+    <p>
+      Create a new <b>HorizontalPodAutoscaler (HPA)</b> named <code>apache-server</code> in the <code>autoscale</code> namespace. This HPA must target the existing Deployment called <code>apache-server</code> in the <code>autoscale</code> namespace.
+    </p>
+    <ul>
+      <li>Set the HPA to target <b>50% CPU usage per Pod</b>.</li>
+      <li>Configure HPA to have <b>min 1 Pod</b> and <b>max 4 Pods</b>.</li>
+      <li>Set the <b>downscale stabilization window</b> to <b>30 seconds</b>.</li>
+    </ul>
+  </div>
+
+  <div class="section">
+    <h2>Preparation (Setup Manifests)</h2>
+    <ol>
+      <li>
+        <b>Step 1: Check if metrics-server is already installed</b>
+        <pre>kubectl get deployment metrics-server -n kube-system</pre>
+      </li>
+      <li>
+        <b>Step 2: Install metrics-server (if not present)</b>
+        <pre># Install the latest metrics-server
+kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml</pre>
+      </li>
+      <li>
+        <b>Step 3: For local/test environments, you may need to add insecure flags</b>
+        <pre># If you get certificate errors, patch the deployment to skip TLS verification
+kubectl patch deployment metrics-server -n kube-system --type='json' -p='[
+  {
+    "op": "add",
+    "path": "/spec/template/spec/containers/0/args/-",
+    "value": "--kubelet-insecure-tls"
+  }
+]'</pre>
+        <div class="note">This step is usually needed for local clusters like minikube, kind, or k3s where TLS certificates might not be properly configured.</div>
+      </li>
+      <li>
+        <b>Step 4: Verify metrics-server is running</b>
+        <pre># Check pod status
+kubectl get pods -n kube-system -l k8s-app=metrics-server
+
+# Wait for it to be ready
+kubectl wait --for=condition=ready pod -l k8s-app=metrics-server -n kube-system --timeout=60s</pre>
+      </li>
+      <li>
+        <b>Step 5: Test metrics collection</b>
+        <pre># Check node metrics
+kubectl top nodes
+
+# Check if pod metrics work (may take a few minutes to populate)
+kubectl top pods -A</pre>
+        <div class="good">✅ If both commands return metrics data, metrics-server is working correctly!</div>
+      </li>
+      <li>
+        Save the following YAML as <code>hpa-apache-server-setup.yaml</code> and apply it:
+        <pre>
+kubectl apply -f hpa-apache-server-setup.yaml
+        </pre>
+        <b>Contents of <code>hpa-apache-server-setup.yaml</code>:</b>
+<pre>
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: autoscale
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: apache-server
+  namespace: autoscale
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: apache-server
+  template:
+    metadata:
+      labels:
+        app: apache-server
+    spec:
+      containers:
+      - name: apache-server
+        image: httpd:2.4
+        ports:
+        - containerPort: 80
+        resources:
+          requests:
+            cpu: "10m"
+            memory: "64Mi"
+          limits:
+            cpu: "250m"
+            memory: "256Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: apache-server
+  namespace: autoscale
+spec:
+  selector:
+    app: apache-server
+  ports:
+  - protocol: TCP
+    port: 80
+    targetPort: 80
+</pre>
+        <div class="note">
+          This will create the <b>autoscale</b> namespace, an <b>apache-server</b> deployment, and a ClusterIP service for it.
+        </div>
+      </li>
+      <li>
+        Ensure that the deployment and pod are running:
+        <pre>kubectl get pods,svc -n autoscale</pre>
+      </li>
+    </ol>
+  </div>
+
+  <div class="section">
+    <h2>Solution</h2>
+    <ol>
+      <li>
+        Save the following manifest as <code>hpa-apache-server.yaml</code>:
+<pre>
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: apache-server
+  namespace: autoscale
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: apache-server
+  minReplicas: 1
+  maxReplicas: 4
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 50
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 30
+</pre>
+      </li>
+      <li>
+        Apply the manifest:
+        <pre>kubectl apply -f hpa-apache-server.yaml</pre>
+      </li>
+      <li>
+        Confirm the HPA is created:
+        <pre>kubectl get hpa -n autoscale</pre>
+      </li>
+    </ol>
+  </div>
+
+  <div class="section">
+    <h2>Verification</h2>
+    <ol>
+      <li>
+        Describe the HPA and review its settings:
+        <pre>kubectl describe hpa apache-server -n autoscale</pre>
+        <ul>
+          <li>The deployment target: <code>apache-server</code></li>
+          <li>MinReplicas: 1, MaxReplicas: 4</li>
+          <li>Target CPU utilization: 50%</li>
+          <li>Scale Down Stabilization Window: 30s</li>
+        </ul>
+      </li>
+      <li>
+        (Optional) Generate CPU load to test scaling up/down:<br>
+        <pre>
+# You can exec in a pod and run: "yes > /dev/null"
+kubectl exec -it -n autoscale deploy/apache-server -- /bin/sh
+yes > /dev/null
+        </pre>
+        Then monitor pod scaling:
+        <pre>
+kubectl get hpa -n autoscale
+kubectl get pods -n autoscale -w
+        </pre>
+      </li>
+      <li>
+        Confirm that pods scale between 1 and 4, never going higher or lower, and that scale down does not happen within 30 seconds of a successful scale-up (downscale stabilization window).
+      </li>
+    </ol>
+    <div class="note good">
+      <b>Success:</b> HPA config matches requirements, responds to CPU load, and stabilization window works as expected.
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>CKA Q-08: PriorityClass and Deployment Patch</title>
+    <style>
+        body { font-family: Arial, sans-serif; margin: 40px; background: #f9f9f9; }
+        h1 { color: #2962FF; }
+        .question-block { background: #fff; border-radius: 6px; box-shadow: 0 2px 6px #ececec; padding: 24px; margin-bottom: 32px; }
+        .section-title { margin-top: 22px; color: #1976d2; }
+        pre { background: #f3f3f3; padding: 12px; border-radius: 4px; overflow-x: auto; }
+        code { font-family: Consolas, Monaco, monospace; }
+        hr { border: none; border-top: 1px solid #e0e0e0; margin: 40px 0; }
+    </style>
+</head>
+<body>
+    <h1>CKA 2025 - Q08: PriorityClass and Deployment Patch</h1>
+
+    <div class="question-block">
+        <div class="section-title"><strong>Question:</strong></div>
+        <div>
+            Create a new <code>PriorityClass</code> named <code>high-priority</code> for user-workloads with a value that is one less than the highest existing user-defined priority class value.<br><br>
+            Patch the existing Deployment <code>busybox-logger</code> running in the <code>priority</code> namespace to use the <code>high-priority</code> priority class.<br><br>
+            Ensure that the <code>busybox-logger</code> Deployment rolls out successfully with the new priority class set.<br><br>
+            It is expected that Pods from other Deployments running in the <code>priority</code> namespace are evicted.<br><br>
+            Do not modify other Deployments running in the <code>priority</code> namespace.<br><br>
+            Failure to do so may result in a reduced score.
+        </div>
+
+        <div class="section-title"><strong>Preparation (Set up test environment):</strong></div>
+        <ol>
+            <li>
+                <strong>Create a namespace for testing:</strong>
+                <pre><code>kubectl create namespace priority</code></pre>
+            </li>
+            <li>
+                <strong>Create a high-value PriorityClass for testing:</strong><br>
+                File: <code>test-priority.yaml</code>
+                <pre><code>apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: test-high-priority
+value: 1000000
+globalDefault: false
+description: "Test high priority class for CKA practice"
+                </code></pre>
+                <pre><code>kubectl apply -f test-priority.yaml</code></pre>
+            </li>
+            <li>
+                <strong>Create a test Deployment:</strong><br>
+                File: <code>busybox-logger.yaml</code>
+                <pre><code>apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: busybox-logger
+  namespace: priority
+  labels:
+    app: busybox-logger
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: busybox-logger
+  template:
+    metadata:
+      labels:
+        app: busybox-logger
+    spec:
+      containers:
+      - name: busybox
+        image: busybox:1.35
+        command: ['sh', '-c', 'while true; do echo "$(date) - logging message"; sleep 30; done']
+        resources:
+          requests:
+            memory: "64Mi"
+            cpu: "250m"
+          limits:
+            memory: "128Mi"
+            cpu: "500m"
+                </code></pre>
+                <pre><code>kubectl apply -f busybox-logger.yaml</code></pre>
+            </li>
+            <li>
+                <strong>Verify the setup:</strong>
+                <pre><code>kubectl get priorityclass
+kubectl -n priority get deployments
+kubectl -n priority get pods</code></pre>
+            </li>
+        </ol>
+
+        <div class="section-title"><strong>Solution:</strong></div>
+        <ol>
+            <li>
+                <strong>Identify the highest existing custom PriorityClass value:</strong>
+                <pre><code>kubectl get priorityclass</code></pre>
+                Review the <code>VALUE</code> column and note the highest value of any user-defined (non-default) PriorityClass.
+            </li>
+            <li>
+                <strong>Create the high-priority PriorityClass YAML:</strong><br>
+                Suppose the highest user-defined PriorityClass value is <code>1000000</code>. Set the value to <code>999999</code>.<br>
+                File: <code>high-priority.yaml</code>
+                <pre><code>apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: high-priority
+value: 999999   # Replace with (highest value - 1)
+globalDefault: false
+description: "High priority for user workloads but below the custom maximum"
+                </code></pre>
+                <pre><code>kubectl apply -f high-priority.yaml</code></pre>
+            </li>
+            <li>
+                <strong>Patch the busybox-logger Deployment:</strong>
+                <pre><code>kubectl -n priority patch deployment busybox-logger \
+  -p '{"spec":{"template":{"spec":{"priorityClassName":"high-priority"}}}}'
+                </code></pre>
+            </li>
+            <li>
+                <strong>Wait for rollout to complete:</strong>
+                <pre><code>kubectl -n priority rollout status deployment busybox-logger</code></pre>
+            </li>
+        </ol>
+
+        <div class="section-title"><strong>Verification:</strong></div>
+        <ol>
+            <li>
+                <strong>Check that the busybox-logger pods are using the new PriorityClass:</strong>
+                <pre><code>kubectl -n priority get pods -l app=busybox-logger -o jsonpath='{.items[*].spec.priorityClassName}'</code></pre>
+                Output should be: <code>high-priority</code>
+            </li>
+            <li>
+                Pods from other Deployments in the priority namespace may be evicted if resources are insufficient (not always directly testable unless under resource pressure).
+            </li>
+            <li>
+                <strong>Ensure you have not modified other Deployments in the priority namespace:</strong>
+                <pre><code>kubectl -n priority get deployments -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.spec.template.spec.priorityClassName}{"\n"}{end}'</code></pre>
+                Double-check only busybox-logger has the new priority class.
+            </li>
+        </ol>
+    </div>
+</body>
+</html>

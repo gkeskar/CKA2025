@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Kubernetes DNS Resolution (Pod/Service) CKA Practice</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 2em; color:#223;}
+    h2, h3 { color: #27527d; }
+    pre, code { background: #f3f3f3; border: 1px solid #d1d1d1; border-radius: 4px; padding: 10px; }
+    ul { margin-left: 2em;}
+    .tip { background: #eef7fc; border-left: 3px solid #53aadd; padding: 1em; margin: 1.5em 0;}
+  </style>
+</head>
+<body>
+
+<h2>CKA DNS Practice: Service & Pod Name Resolution + Output Redirection</h2>
+
+<h3>Step 1: Create NGINX Pod and Expose as Service</h3>
+<pre>
+kubectl run nginx-resolver --image=nginx
+kubectl expose pod nginx-resolver --name=nginx-resolver-service --port=80 --target-port=80 --type=ClusterIP
+</pre>
+
+<h3>Step 2: Create and Use a Busybox Pod for DNS Tests</h3>
+<pre>
+kubectl run test-nslookup --image=busybox:1.28 --rm -it --restart=Never -- nslookup nginx-resolver-service
+</pre>
+<ul>
+  <li>
+    <b>Redirect the output to a file <code>/root/CKA/nginx.svc</code>:</b>
+<pre>
+kubectl run test-nslookup --image=busybox:1.28 --rm -it --restart=Never -- nslookup nginx-resolver-service > /root/CKA/nginx.svc
+</pre>
+    <ul>
+      <li>
+        This saves the nslookup output into <code>/root/CKA/nginx.svc</code> on your exam node (&nbsp;<code>&gt; /root/CKA/nginx.svc</code>&nbsp; is standard shell redirection!).
+      </li>
+    </ul>
+  </li>
+</ul>
+
+<h3>Step 3: Get the IP Address of the NGINX Pod and Test Pod DNS</h3>
+<ol>
+  <li>
+    <b>Get the Pod IP:</b>
+<pre>
+kubectl get pod nginx-resolver -o wide
+</pre>
+    <ul>
+      <li>
+        <b>Suppose Pod IP is 10.244.2.5</b>
+        <ul>
+          <li>
+            Convert dots to hyphens: <b>10-244-2-5</b>
+          </li>
+          <li>
+            The <u>full Pod DNS name</u>: <code>10-244-2-5.default.pod</code>
+          </li>
+        </ul>
+      </li>
+    </ul>
+  </li>
+  <li>
+    <b>Test Pod DNS resolution from another pod (busybox), redirecting output:</b>
+<pre>
+kubectl run test-nslookup --image=busybox:1.28 --rm -it --restart=Never -- nslookup 10-244-2-5.default.pod > /root/CKA/nginx.pod
+</pre>
+    <ul>
+      <li>
+        This saves output into <code>/root/CKA/nginx.pod</code>.
+      </li>
+    </ul>
+  </li>
+</ol>
+
+<!-- ...existing content... -->
+
+<h3>Step 4: Change NGINX Container Port to 80, Expose by Service, and Create a NodePort Service</h3>
+<ol>
+  <li>
+    <b>Create a deployment with NGINX container using port 80:</b>
+    <pre>
+kubectl create deployment nginx-deploy --image=nginx --port=80
+    </pre>
+    <ul>
+      <li>
+        Alternatively, if you need to <b>edit a deployment</b> (for an existing deployment), run:
+        <pre>
+kubectl edit deployment nginx-deploy
+        </pre>
+        <ul>
+          <li>Find <code>containerPort</code> under <code>containers</code>, and set it to <b>80</b>:</li>
+        </ul>
+        <code>
+containers:<br>
+&nbsp;&nbsp;- name: nginx<br>
+&nbsp;&nbsp;&nbsp;&nbsp;image: nginx<br>
+&nbsp;&nbsp;&nbsp;&nbsp;ports:<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;- containerPort: <b>80</b>
+        </code>
+      </li>
+    </ul>
+  </li>
+  <li>
+    <b>Expose the deployment via ClusterIP service on port 80:</b>
+    <pre>
+kubectl expose deployment nginx-deploy --port=80 --target-port=80 --name=nginx-deploy-service --type=ClusterIP
+    </pre>
+    <ul>
+      <li>This makes your NGINX pod reachable inside the cluster on port 80.</li>
+    </ul>
+  </li>
+  <li>
+    <b>Create a NodePort service for external access (random port will be assigned by default):</b>
+    <pre>
+kubectl expose deployment nginx-deploy --port=80 --target-port=80 --name=nginx-deploy-nodeport --type=NodePort
+    </pre>
+    <ul>
+      <li>
+        To pick a specific port, use dry run to generate yaml and then change the nodeport.
+      </li>
+    </ul>
+  </li>
+</ol>
+<ul>
+  <li>
+    <b>Check your services with:</b>
+    <pre>
+kubectl get svc
+    </pre>
+  </li>
+  <li>
+    <b>Optional: Get the external NodePort:</b>
+    <pre>
+kubectl get svc nginx-deploy-nodeport -o=jsonpath='{.spec.ports[0].nodePort}'
+    </pre>
+  </li>
+</ul>
+
+<h3 >Step 5: Create Priory class</h3>
+<section class="next-task" style="margin-top: 40px; padding: 30px; background: #e8f4fc; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color: #1976d2; font-size: 1.4em; margin-bottom: 20px;">Next Task: Set PriorityClass for Your Deployments</h2>
+  <ol style="font-size: 1.1em; line-height: 1.7;">
+    <li style="margin-bottom: 26px;">
+      <strong>1. Create a PriorityClass</strong><br><br>
+      <p> 
+  Create a PriorityClass named <code>high-priority</code> with a value of <code>100000</code>, and a description
+  (<code>"Pods with this priority are critical."</code>). This can be used to ensure certain pods are scheduled before others.
+</p>
+<pre>
+kubectl create priorityclass high-priority --value=100000 --global-default=false --description="Pods with this priority are critical."
+</pre>
+      <span>Or Save the YAML below as <code>my-priority-class.yaml</code>:</span>
+      <pre style="background: #f9fafb; padding: 13px; border-radius: 6px; margin-top: 10px; font-size: 1em;"><code>apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: high-priority-apps
+value: 1000000
+globalDefault: false
+description: "Priority class for critical application workloads."
+</code></pre>
+      <span style="display: block; margin: 14px 0 5px 0;">Apply with:</span>
+      <pre style="background: #f9fafb; padding: 9px 13px; border-radius: 4px; font-size: 1em;"><code>kubectl apply -f my-priority-class.yaml
+</code></pre>
+
+    </li>
+    <li>
+      <strong>2. Patch your deployment with the new PriorityClass</strong><br><br>
+      <span>Replace <code>my-deployment</code>, <code>my-namespace</code>, and <code>high-priority-apps</code> as needed:</span>
+      <pre style="background: #f9fafb; padding: 13px; border-radius: 6px; margin: 10px 0; font-size: 1em;"><code>kubectl patch deployment my-deployment \
+  -n my-namespace \
+  --type='json' \
+  -p='[{"op":"add","path":"/spec/template/spec/priorityClassName","value":"high-priority-apps"}]'
+</code></pre>
+      <span style="display: block; margin: 14px 0 7px 0;">
+        <em>Patch all deployments in a namespace:</em>
+      </span>
+      <pre style="background: #f9fafb; padding: 13px; border-radius: 6px; font-size: 1em;"><code>for d in $(kubectl get deployments -n my-namespace -o jsonpath='{.items[*].metadata.name}'); do
+  kubectl patch deployment $d -n my-namespace --type='json' -p='[{"op":"add","path":"/spec/template/spec/priorityClassName","value":"high-priority-apps"}]'
+done
+</code></pre>
+    </li>
+  </ol>
+  <div style="margin-top: 25px; color: #555; font-size: 1em;">
+    <strong>Tip:</strong> Assigning a PriorityClass ensures your workloads have the right scheduling priority in Kubernetes.
+  </div>
+</section>
+
+<h3>Practice: Update Image and Set Change Cause Annotation on an Existing Deployment</h3>
+
+<section class="next-task" style="margin-top: 40px; padding: 30px; background: #e8f4fc; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.06);">
+  <h2 style="color: #1976d2; font-size: 1.2em; margin-bottom: 20px;">Task: Safely Update the Image of a Running nginx Deployment and Document the Change</h2>
+  <ol style="font-size: 1.08em; line-height: 1.6;">
+    <li>
+      <b>Update the <code>nginx-deploy</code> deployment to use a new image tag (e.g. nginx:1.25.5):</b>
+      <pre>
+kubectl set image deployment/nginx-deploy nginx=nginx:1.25.5 -n &lt;namespace&gt;
+      </pre>
+      <div style="color:#555;font-size:.97em"># Omit <code>-n &lt;namespace&gt;</code> if using <code>default</code> namespace</div>
+    </li>
+    <li>
+      <b>Set or update the change-cause annotation to describe the reason for this update:</b>
+      <pre>
+kubectl annotate deployment nginx-deploy \
+  kubernetes.io/change-cause="Upgraded nginx image to 1.25.5 for security fix" --overwrite
+      </pre>
+    </li>
+    <li>
+      <b>View the rollout status and confirm annotation is set:</b>
+      <pre>
+kubectl rollout status deployment/nginx-deploy
+kubectl describe deployment nginx-deploy | grep "Change Cause" -A 2
+      </pre>
+    </li>
+    <li style="margin-top: 18px;">
+      <b>Practice:</b> Try repeating the update with a new image tag and annotation to simulate documenting each change.
+    </li>
+  </ol>
+  <div class="tip" style="margin-top: 20px; color:#134865;">
+    <b>Pro tip:</b> Using the <code>change-cause</code> annotation is best practice for auditing and is directly tested on CKA.
+  </div>
+</section>
+
+
+<div class="tip">
+  <b>Why all this?</b>
+  <ul>
+    <li>Validates DNS service discovery for <b>ClusterIP services</b> (<code>nginx-resolver-service</code>) and for <b>individual pods</b> (rare, but testable in CKA).</li>
+    <li>Practices output redirection for “place result in file” CKA tasks.</li>
+    <li>Teaches DNS structure in Kubernetes: <code>&lt;service&gt;.&lt;namespace&gt;.svc</code> and <code>&lt;pod-ip&gt;.&lt;namespace&gt;.pod</code>.</li>
+  </ul>
+</div>
+
+<h3>More Practice Scenarios</h3>
+<ul>
+  <li>Create a service and try looking it up in a different namespace (use explicit FQDN: <code>nginx-resolver-service.default.svc.cluster.local</code>).</li>
+  <li>Create a headless service and test pod IP discovery via SRV records.</li>
+  <li>Test service environment variable DNS (<code>env | grep SERVICE_HOST</code>) from busybox.</li>
+  <li>Try <code>dig SRV</code> queries via busybox or another image with <code>dig</code>.</li>
+  <li>Create a netshoot pod and use <code>nslookup</code>, <code>dig</code>, and <code>getent hosts</code> for even deeper DNS troubleshooting.</li>
+  <li>Try DNS lookup from a pod running in a <b>different namespace</b> for qualified service names.</li>
+  <li>Use <code>kubectl exec ... -- nslookup ...</code> in a running pod if needed for follow-up tests.</li>
+</ul>
+
+<div class="tip">
+  <b>CKA DNS/Networking notes:</b>
+  <ul>
+    <li>Understand <b>short names</b>, <b>FQDN</b>, and pod DNS structure for the exam!</li>
+    <li>Practice output redirection on commands (<code>&gt;</code>), as many questions ask for “put result in a file...”</li>
+    <li>You may use <code>--image=busybox:1.36</code> if 1.28 unavailable — just ensure <code>nslookup</code>, <code>dig</code>, or <code>getent</code> is available.</li>
+  </ul>
+</div>
+
+</body>
+</html>

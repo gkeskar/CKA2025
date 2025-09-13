@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Kubernetes Pod Probe Practice Tasks – CKA Prep</title>
+  <style>
+    body { font-family: Arial, sans-serif; background: #f8fbfc; color: #20254b; margin: 2em; }
+    h1, h2 { color: #1b4366; }
+    h3 { color: #21408c; }
+    pre { background: #f3f3f3; border-left: 4px solid #b3d4ee; padding: 10px; border-radius: 5px; margin-bottom: 1em;}
+    .task { background: #e7f3ff; border-left: 4px solid #018acc; padding: 10px; border-radius: 5px; margin-bottom: 1em;}
+    .challenge { background: #fffbe4; padding: 8px 14px; border-radius: 4px; margin: 1em 0;}
+    code { background: #e3e7ee; border-radius: 3px; padding: 1px 4px }
+    ul { margin-left: 2em; }
+  </style>
+</head>
+<body>
+
+<h1>Kubernetes Pod Probe Practice Tasks (Full YAML)</h1>
+<p>
+Each task below includes its complete manifest and the container image to use. Copy a YAML into a file and <code>kubectl apply -f</code> to practice!</p>
+<hr/>
+
+<div class="task">
+  <h2>Task 1: Basic Liveness Probe (Exec, <code>busybox:1.36.1</code>)</h2>
+  <ul>
+    <li>Exec liveness probe: <code>ls /</code> (experiment by changing to <code>ls /no-file</code>)</li>
+  </ul>
+<pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: exec-liveness-demo
+spec:
+  containers:
+    - name: busybox
+      image: busybox:1.36.1
+      args: ["sleep", "3600"]
+      livenessProbe:
+        exec:
+          command: ["ls", "/"]
+        initialDelaySeconds: 5
+        periodSeconds: 5
+        failureThreshold: 3
+        timeoutSeconds: 1
+</pre>
+</div>
+<div class="task">
+  <h2>Task: Coordinated Readiness Using Exec and Service Availability</h2>
+  <ul>
+    <li>
+      In Namespace <code>default</code>, create a Pod named <b>ready-if-service-ready</b> with image <code>nginx:1.16.1-alpine</code>.
+      <ul>
+        <li>Configure a <b>LivenessProbe</b> that executes: <code>true</code></li>
+        <li>Configure a <b>ReadinessProbe</b> that runs: <code>wget -T2 -O- http://service-am-i-ready:80</code></li>
+        <li>Start the Pod and confirm it is <b>not ready</b> (because the ReadinessProbe fails).</li>
+      </ul>
+    </li>
+    <li>
+      Create a second Pod <b>am-i-ready</b> (same image) with label <code>id: cross-server-ready</code>. The existing service <b>service-am-i-ready</b> will select this pod as its endpoint.
+    </li>
+    <li>
+      Now, the first Pod should become <b>ready</b>. Confirm the state.
+    </li>
+  </ul>
+
+  <details>
+    <summary style="font-size:1.07em;cursor:pointer;color:#2066af;"><strong>Show Solution</strong></summary>
+    <div style="margin-top:15px;">
+      <ol>
+        <li>
+          <b>Generate and edit manifest for the first pod:</b>
+          <pre>
+kubectl run ready-if-service-ready --image=nginx:1.16.1-alpine --dry-run=client -o yaml > 4_pod1.yaml
+vim 4_pod1.yaml
+# Add the following to the spec:
+# livenessProbe:
+#   exec:
+#     command: ['true']
+# readinessProbe:
+#   exec:
+#     command: ['sh', '-c', 'wget -T2 -O- http://service-am-i-ready:80']
+          </pre>
+          <pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ready-if-service-ready
+spec:
+  containers:
+  - name: ready-if-service-ready
+    image: nginx:1.16.1-alpine
+    livenessProbe:
+      exec:
+        command: ['true']
+    readinessProbe:
+      exec:
+        command: ['sh', '-c', 'wget -T2 -O- http://service-am-i-ready:80']
+  restartPolicy: Always
+</pre>
+        </li>
+        <li>
+          <b>Create the pod and confirm <b>not ready</b>:</b>
+          <pre>
+kubectl apply -f 4_pod1.yaml
+kubectl get pod ready-if-service-ready
+kubectl describe pod ready-if-service-ready
+# Should show readiness probe failures
+          </pre>
+        </li>
+        <li>
+          <b>Create the second pod with the right label, so service-am-i-ready targets it:</b>
+          <pre>
+kubectl run am-i-ready --image=nginx:1.16.1-alpine --labels="id=cross-server-ready"
+# Confirm service has the right endpoint:
+kubectl describe svc service-am-i-ready
+kubectl get ep
+          </pre>
+        </li>
+        <li>
+          <b>Wait and confirm the first pod is now ready:</b>
+          <pre>
+kubectl get pod ready-if-service-ready
+# READY should show 1/1 within a few seconds to 1 minute
+          </pre>
+        </li>
+      </ol>
+      <div class="challenge">
+        <b>Comment:</b> This demonstrates how a Pod can use exec-based readiness to check a Service, and how readiness state follows cluster network/service availability—very useful for high-dependency setups, though usually best modeled with <code>readinessProbe.httpGet</code> when possible.
+      </div>
+    </div>
+  </details>
+</div>
+<section>
+  <h2> Why Does a Pod with a Failing Liveness Probe Still Start?</h2>
+  <p>
+    <b>Scenario:</b> You create a pod with a liveness probe using a failing command (e.g. <code>ls /no-file</code>). The pod starts and is <code>Running</code> even though the probe will fail.
+  </p>
+  <pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  labels:
+    test: liveness
+  name: liveness-exec
+spec:
+  containers:
+  - name: liveness
+    image: busybox:1.36.1
+    args:
+    - /bin/sh
+    - -c
+    - "sleep 3600"
+    livenessProbe:
+      exec:
+        command:
+        - ls
+        - /no-file
+      initialDelaySeconds: 5
+      periodSeconds: 5
+      failureThreshold: 3
+      timeoutSeconds: 1
+  </pre>
+  <h3>Explanation</h3>
+  <ul>
+    <li>The pod and container always start immediately, regardless of the liveness probe result.</li>
+    <li>Kubernetes begins liveness checks only after <code>initialDelaySeconds</code> (here, after 5 seconds).</li>
+    <li>If the check fails, the probe must fail <b>failureThreshold</b> (here, 3) times <b>in a row</b> before the container is killed and restarted.</li>
+    <li>The pod remains <code>Running</code> during this time, and will only change to <code>CrashLoopBackOff</code> or show restarts after repeated probe failures.</li>
+  </ul>
+  <h3>Timeline:</h3>
+  <ul>
+    <li><b>T=0s</b>: Pod starts, container is running <code>sleep 3600</code></li>
+    <li><b>T=5s</b>: First liveness probe fails (1)</li>
+    <li><b>T=10s</b>: Second liveness probe fails (2)</li>
+    <li><b>T=15s</b>: Third liveness probe fails (3) &rarr; <b>container is restarted</b></li>
+    <li>Cycle repeats until probe passes or pod is deleted</li>
+  </ul>
+  <h3>Probe Types — When They Affect Pod Behavior</h3>
+  <table>
+    <tr>
+      <th>Probe Type</th>
+      <th>Blocks pod from starting?</th>
+      <th>Affects pod serving traffic?</th>
+      <th>Triggers container restarts?</th>
+    </tr>
+    <tr>
+      <td>livenessProbe</td>
+      <td>No</td>
+      <td>No</td>
+      <td>Yes (after <i>failureThreshold</i> fails)</td>
+    </tr>
+    <tr>
+      <td>readinessProbe</td>
+      <td>No</td>
+      <td>Yes (removes from Service endpoints if fails)</td>
+      <td>No</td>
+    </tr>
+    <tr>
+      <td>startupProbe</td>
+      <td>No</td>
+      <td>No (blocks livenessProbe until succeeds)</td>
+      <td>No (livenessProbe not active until startupProbe passes)</td>
+    </tr>
+  </table>
+  <h3>Tips</h3>
+  <ul>
+    <li>Use <code>kubectl describe pod liveness-exec</code> and watch <b>Events</b> for container restarts.</li>
+    <li><b>Readiness probe</b>: Use to control when pod is available in a Service.</li>
+    <li><b>Startup probe</b>: Use for apps with long startup, to avoid early liveness restarts.</li>
+  </ul>
+</section>
+
+<div class="task">
+  <h2>Task 2: HTTP Liveness Probe with Custom Header (<code>agnhost:2.40</code>)</h2>
+  <ul>
+    <li>Liveness <code>httpGet</code> probe on <code>/healthz</code> port 8080, with header <code>Custom-Header: Awesome</code>.</li>
+  </ul>
+<pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agnhost-liveness
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agnhost-liveness
+  template:
+    metadata:
+      labels:
+        app: agnhost-liveness
+    spec:
+      containers:
+        - name: agnhost
+          image: registry.k8s.io/e2e-test-images/agnhost:2.40
+          args: ["netexec", "--http-port=8080"]
+          ports:
+            - containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+              httpHeaders:
+                - name: Custom-Header
+                  value: Awesome
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 3
+            timeoutSeconds: 2
+</pre>
+<section>
+  <h2>Liveness Probe: Why Does My Pod Fail or Pass?</h2>
+  <p>
+    <b>Example: Two Pods with the Same Liveness Probe, Different Container Commands</b>
+  </p>
+  <h3>a) Working Deployment</h3>
+  <pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agnhost-liveness
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agnhost-liveness
+  template:
+    metadata:
+      labels:
+        app: agnhost-liveness
+    spec:
+      containers:
+        - name: agnhost
+          image: registry.k8s.io/e2e-test-images/agnhost:2.40
+          args: ["netexec", "--http-port=8080"]
+          ports:
+            - containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+              httpHeaders:
+                - name: Custom-Header
+                  value: Awesome
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 3
+            timeoutSeconds: 2
+  </pre>
+
+  <h3>b) Failing Pod</h3>
+  <pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: liveness-http
+  labels:
+    test: liveness
+spec:
+  containers:
+    - name: liveness
+      image: registry.k8s.io/e2e-test-images/agnhost:2.40
+      args:
+        - liveness
+      livenessProbe:
+        httpGet:
+          path: /healthz
+          port: 8080
+          httpHeaders:
+            - name: Custom-Header
+              value: Awesome
+        initialDelaySeconds: 3
+        periodSeconds: 3
+  </pre>
+
+  <h3>Key Differences</h3>
+  <ul>
+    <li><b>Container Command:</b> The working container runs <code>netexec --http-port=8080</code> which launches an HTTP server. The failing container runs <code>liveness</code> which does <b>not</b> start an HTTP server.</li>
+    <li><b>Liveness Probe Expectations:</b> Both YAMLs specify an HTTP GET probe on <code>/healthz</code> at port 8080, expecting an HTTP response. Only the <code>netexec</code> pod actually serves on this port, so only it can pass the probe.</li>
+    <li><b>Result:</b> The "good" pod passes the probe; the "bad" pod liveness probe fails repeatedly and causes restart (may appear as <code>CrashLoopBackOff</code> in status).</li>
+  </ul>
+
+  <table>
+    <tr>
+      <th>Aspect</th>
+      <th>Working (netexec)</th>
+      <th>Failing (liveness)</th>
+    </tr>
+    <tr>
+      <td>Command/args</td>
+      <td>["netexec", "--http-port=8080"]</td>
+      <td>["liveness"]</td>
+    </tr>
+    <tr>
+      <td>What Runs?</td>
+      <td>HTTP server (port 8080)</td>
+      <td>No HTTP server</td>
+    </tr>
+    <tr>
+      <td>Liveness Probe Success?</td>
+      <td>Yes, probe passes</td>
+      <td>No, probe fails (connection error/timeout)</td>
+    </tr>
+    <tr>
+      <td>Pod Behavior</td>
+      <td>Stays Running</td>
+      <td>Repeatedly restarted</td>
+    </tr>
+  </table>
+
+  <h3>How to Debug</h3>
+  <ul>
+    <li>Run <code>kubectl describe pod liveness-http</code> and check Events for liveness probe failures.</li>
+    <li>Run <code>kubectl logs liveness-http</code> for container logs and crash messages.</li>
+    <li>Port-forward into the pod and CURL the health URL: <code>kubectl port-forward ... 8080:8080</code> and <code>curl localhost:8080/healthz</code> to check server is up.</li>
+  </ul>
+
+  <b>Summary:</b>
+  <ul>
+    <li>Always use the correct subcommand (like <code>netexec</code>) to launch a test HTTP server in agnhost-based health checks.</li>
+    <li>Be sure your probe matches a real endpoint in the container!</li>
+  </ul>
+</section>
+</div>
+
+<div class="task">
+  <h2>Task 3: Readiness Probe to Block Traffic While Warming Up (<code>busybox:1.36.1</code>)</h2>
+  <ul>
+    <li>Readiness probe: <code>exec: echo ready</code>, <b>initialDelaySeconds: 10</b>.</li>
+  </ul>
+<pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: busybox-readiness
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: busybox-readiness
+  template:
+    metadata:
+      labels:
+        app: busybox-readiness
+    spec:
+      containers:
+        - name: busybox
+          image: busybox:1.36.1
+          args: ["sh", "-c", "sleep 3600"]
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "echo ready"]
+            initialDelaySeconds: 10
+            periodSeconds: 3
+            failureThreshold: 2
+            timeoutSeconds: 1
+</pre>
+  <b> After 5 sec initial delay, every 5 seconds the kubelet runs ls /no-file in the container.
+        It gives the command 1 second to complete.
+        If the command does not complete or fails within 1 second, it's a failure.
+        If this failure is seen 3 consecutive times (failureThreshold), Kubernetes will restart the container.</b>
+</div>
+
+<div class="task">
+  <h2>Task 4: Startup and Liveness Probes Together (<code>python:3.11-alpine</code>)</h2>
+  <ul>
+    <li>Simulate slow server with <code>sleep 20; python3 -m http.server 8080</code>.</li>
+    <li>Use both startupProbe and livenessProbe on <code>/</code> port 8080.</li>
+  </ul>
+<pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: python-probes
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: python-probes
+  template:
+    metadata:
+      labels:
+        app: python-probes
+    spec:
+      containers:
+        - name: python-server
+          image: python:3.11-alpine
+          command: ["sh", "-c", "sleep 20; python3 -m http.server 8080"]
+          ports:
+            - containerPort: 8080
+          startupProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 4
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 8080
+            periodSeconds: 3
+            failureThreshold: 1
+</pre>
+<section>
+  <h2>Quick Timeline: How startupProbe and livenessProbe Work Together</h2>
+  <p>
+    Example: Your pod runs <code>"sleep 20; python3 -m http.server 8080"</code>. <br>
+    <b>startupProbe:</b> http GET on <code>/</code> every 4s (max failures: 6),<br>
+    <b>livenessProbe:</b> http GET on <code>/</code> every 3s (failures: 1).
+    
+  </p>
+  <table>
+    <tr style="background:#e7f3ff;">
+      <th>Time (s)</th>
+      <th>What's Happening</th>
+      <th>startupProbe</th>
+      <th>livenessProbe</th>
+      <th>Pod Action</th>
+    </tr>
+    <tr>
+      <td>0</td>
+      <td>Pod starts, <code>sleep 20</code> begins</td>
+      <td>Runs (fails, HTTP down)</td>
+      <td>Not checked</td>
+      <td>Container Running, Not Ready</td>
+    </tr>
+    <tr>
+      <td>4, 8, 12, 16</td>
+      <td>Keep waiting, probes fail</td>
+      <td>Fails</td>
+      <td>Not checked</td>
+      <td>Container Running, Not Ready</td>
+    </tr>
+    <tr>
+      <td>~20</td>
+      <td>python HTTP server starts</td>
+      <td>Next probe succeeds</td>
+      <td>Not checked</td>
+      <td>Container Running, startupProbe passes</td>
+    </tr>
+    <tr>
+      <td>~24 (next probe)</td>
+      <td>startupProbe sees HTTP up</td>
+      <td>Passes</td>
+      <td>Starts </td>
+      <td>Now livenessProbe is used from here on</td>
+    </tr>
+    <tr>
+      <td>27, 30, ...</td>
+      <td>Regular liveness checks</td>
+      <td>Not checked</td>
+      <td>Checked every 3s:<br>if fails once, pod restarts</td>
+      <td>Pod stays running unless liveness fails</td>
+    </tr>
+  </table>
+  <p>
+    <b>Summary:</b> While the container is starting (<code>sleep 20</code>), only <b>startupProbe</b> runs, and K8s ignores failing liveness checks. After the HTTP server is ready, startupProbe passes, livenessProbe takes over. If livenessProbe ever fails later, the container is restarted.
+  </p>
+  <ul>
+    <li><b>startupProbe</b>: Protects during slow startup (up to <code>periodSeconds × failureThreshold</code>).</li>
+    <li><b>livenessProbe</b>: Detects and recovers from post-startup failures immediately.</li>
+  </ul>
+</section>
+</div>
+
+<div class="task">
+  <h2>Task 5: TCP Socket Probe (<code>agnhost:2.40</code>)</h2>
+  <ul>
+    <li>Run <code>agnhost netexec --http-port=12345</code> and probe with <code>tcpSocket</code>.</li>
+  </ul>
+<pre>
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agnhost-tcp
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: agnhost-tcp
+  template:
+    metadata:
+      labels:
+        app: agnhost-tcp
+    spec:
+      containers:
+        - name: agnhost
+          image: registry.k8s.io/e2e-test-images/agnhost:2.40
+          args: ["netexec", "--http-port=12345"]
+          ports:
+            - containerPort: 12345
+          readinessProbe:
+            tcpSocket:
+              port: 12345
+            initialDelaySeconds: 3
+            periodSeconds: 2
+</pre>
+</div>
+
+<div class="task">
+  <h2>Task 6: Aggressive Liveness Probe (<code>busybox:1.36.1</code>)</h2>
+  <ul>
+    <li>Short timers.</li>
+    <li>Pod fails after 1 second (simulate bad app).</li>
+  </ul>
+<pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: aggressive-liveness
+spec:
+  containers:
+    - name: busybox
+      image: busybox:1.36.1
+      args: ["sh", "-c", "sleep 1; exit 1"]
+      livenessProbe:
+        exec:
+          command: ["ls", "/"]
+        initialDelaySeconds: 2
+        periodSeconds: 2
+        failureThreshold: 1
+        timeoutSeconds: 1
+</pre>
+</div>
+
+<div class="task">
+  <h2>Task 7: Multi-container Pod, Separate Probes (<code>busybox:1.36.1</code>, <code>agnhost:2.40</code>)</h2>
+  <ul>
+    <li>Two containers: one with exec probe, one with httpGet probe.</li>
+  </ul>
+<pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: multi-probe-demo
+spec:
+  containers:
+    - name: busybox
+      image: busybox:1.36.1
+      args: ["sleep", "3600"]
+      livenessProbe:
+        exec:
+          command: ["ls", "/"]
+        initialDelaySeconds: 5
+        periodSeconds: 5
+    - name: agnhost
+      image: registry.k8s.io/e2e-test-images/agnhost:2.40
+      args: ["netexec", "--http-port=8080"]
+      ports:
+        - containerPort: 8080
+      livenessProbe:
+        httpGet:
+          path: /healthz
+          port: 8080
+        initialDelaySeconds: 5
+        periodSeconds: 5
+</pre>
+</div>
+
+<div class="task">
+  <h2>Extra Challenge: Delayed Readiness (<code>busybox:1.36.1</code>)</h2>
+  <ul>
+    <li>Pod readiness probe only succeeds after <code>/tmp/ready</code> file is created.</li>
+    <li>Exec in and <code>touch /tmp/ready</code> to make container ready.</li>
+  </ul>
+<pre>
+apiVersion: v1
+kind: Pod
+metadata:
+  name: delay-readiness
+spec:
+  containers:
+    - name: busybox
+      image: busybox:1.36.1
+      command: ["sh", "-c", "sleep 20; while true; do echo ok; sleep 5; done"]
+      readinessProbe:
+        exec:
+          command: ["sh", "-c", "test -e /tmp/ready"]
+        initialDelaySeconds: 5
+        periodSeconds: 2
+</pre>
+</div>
+
+<div class="challenge">
+  <b>Test and Observe:</b>
+  <ul>
+    <li><b>Liveness probe fails →</b> container is restarted</li>
+    <li><b>Readiness probe fails →</b> pod stays Running but not serving from Service</li>
+    <li>Try editing probes on a running pod and see the effect!</li>
+  </ul>
+</div>
+
+<h3>Reference:</h3>
+<p>Official docs:
+<a href="https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/" target="_blank">
+https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+</a>
+</p>
+
+</body>
+</html>
